@@ -30,6 +30,8 @@ jobs:
 
       - name: Configure Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
 
       - name: Accept Android SDK licenses and install required SDK packages
         shell: bash
@@ -45,7 +47,20 @@ jobs:
               PLATFORM_PKG="platforms;android-37"
             fi
           fi
-          sdkmanager --install "platform-tools" "${PLATFORM_PKG}" "build-tools;37.0.0"
+          BUILD_TOOLS_PKG="build-tools;37.0.0"
+          if ! grep -Fq "build-tools;37.0.0" <<< "${SDK_LIST}"; then
+            DETECTED_BT="$(grep -oE 'build-tools;37\.[0-9]+\.[0-9]+' <<< "${SDK_LIST}" | sort -V | tail -n 1 || true)"
+            if [ -n "${DETECTED_BT}" ]; then
+              BUILD_TOOLS_PKG="${DETECTED_BT}"
+            fi
+          fi
+          sdkmanager --install "${PLATFORM_PKG}" "${BUILD_TOOLS_PKG}"
+
+      - name: Cache debug signing keystore
+        uses: actions/cache@v4
+        with:
+          path: debug.keystore
+          key: debug-keystore-${{ runner.os }}-v1
 
       - name: Prepare debug signing keystore
         shell: bash
@@ -55,9 +70,21 @@ jobs:
             if [ -f debug.keystore.base64 ]; then
               base64 -d debug.keystore.base64 > debug.keystore
             else
-              echo "Error: debug.keystore.base64 is missing and debug.keystore is not present."
-              exit 1
+              keytool -genkeypair \
+                -keystore debug.keystore \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US" \
+                -noprompt >/dev/null 2>&1
             fi
+          fi
+          if [ ! -s debug.keystore ]; then
+            echo "Error: debug.keystore was not created at repository root."
+            exit 1
           fi
 
       - name: Set up Gradle with caching

@@ -1,0 +1,6 @@
+{
+  "name": "Republic Campaign",
+  "description": "Portrait real-time formation tactical action and campaign strategy game commanding clone trooper squads and leaders in a 2003 Clone Wars-inspired aesthetic.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

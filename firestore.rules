@@ -1,0 +1,219 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidCommanderProfile(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'callsign', 'credits', 'salvage',
+          'totalBattles', 'victories', 'orbitalWingRank', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'callsign', 'credits', 'salvage',
+          'totalBattles', 'victories', 'orbitalWingRank', 'createdAt', 'updatedAt'
+        ]) &&
+        data.userId is string && data.userId == userId &&
+        data.callsign is string && data.callsign.size() >= 1 && data.callsign.size() <= 40 &&
+        data.credits is int && data.credits >= 0 && data.credits <= 999999999 &&
+        data.salvage is int && data.salvage >= 0 && data.salvage <= 999999999 &&
+        data.totalBattles is int && data.totalBattles >= 0 && data.totalBattles <= 1000000 &&
+        data.victories is int && data.victories >= 0 && data.victories <= 1000000 &&
+        data.orbitalWingRank is int && data.orbitalWingRank >= 1 && data.orbitalWingRank <= 10 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidUnitProgression(data) {
+      return data.keys().hasAll([
+          'templateId', 'category', 'level', 'xp',
+          'trainedWisdom', 'trainedConstitution', 'trainedStrength', 'trainedCharisma',
+          'equippedWeaponId', 'equippedArmorId', 'equippedChipId',
+          'weaponRank', 'armorRank', 'chipRank',
+          'selectedActiveId', 'selectedPassiveId',
+          'activeRank', 'passiveRank', 'ultimateRank',
+          'battlesFought', 'deployedSlot', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'templateId', 'category', 'level', 'xp',
+          'trainedWisdom', 'trainedConstitution', 'trainedStrength', 'trainedCharisma',
+          'equippedWeaponId', 'equippedArmorId', 'equippedChipId',
+          'weaponRank', 'armorRank', 'chipRank',
+          'selectedActiveId', 'selectedPassiveId',
+          'activeRank', 'passiveRank', 'ultimateRank',
+          'battlesFought', 'deployedSlot', 'createdAt', 'updatedAt'
+        ]) &&
+        data.templateId is string && data.templateId.size() >= 1 && data.templateId.size() <= 64 &&
+        data.category in ['SQUAD', 'LEADER', 'SHIP'] &&
+        data.level is int && data.level >= 1 && data.level <= 100 &&
+        data.xp is int && data.xp >= 0 && data.xp <= 100000000 &&
+        data.trainedWisdom is int && data.trainedWisdom >= 0 && data.trainedWisdom <= 500 &&
+        data.trainedConstitution is int && data.trainedConstitution >= 0 && data.trainedConstitution <= 500 &&
+        data.trainedStrength is int && data.trainedStrength >= 0 && data.trainedStrength <= 500 &&
+        data.trainedCharisma is int && data.trainedCharisma >= 0 && data.trainedCharisma <= 500 &&
+        data.equippedWeaponId is string && data.equippedWeaponId.size() >= 1 && data.equippedWeaponId.size() <= 64 &&
+        data.equippedArmorId is string && data.equippedArmorId.size() >= 1 && data.equippedArmorId.size() <= 64 &&
+        data.equippedChipId is string && data.equippedChipId.size() >= 1 && data.equippedChipId.size() <= 64 &&
+        data.weaponRank is int && data.weaponRank >= 1 && data.weaponRank <= 20 &&
+        data.armorRank is int && data.armorRank >= 1 && data.armorRank <= 20 &&
+        data.chipRank is int && data.chipRank >= 1 && data.chipRank <= 20 &&
+        data.selectedActiveId is string && data.selectedActiveId.size() >= 1 && data.selectedActiveId.size() <= 64 &&
+        data.selectedPassiveId is string && data.selectedPassiveId.size() >= 1 && data.selectedPassiveId.size() <= 64 &&
+        data.activeRank is int && data.activeRank >= 1 && data.activeRank <= 10 &&
+        data.passiveRank is int && data.passiveRank >= 1 && data.passiveRank <= 10 &&
+        data.ultimateRank is int && data.ultimateRank >= 1 && data.ultimateRank <= 10 &&
+        data.battlesFought is int && data.battlesFought >= 0 && data.battlesFought <= 1000000 &&
+        data.deployedSlot is int && data.deployedSlot >= -1 && data.deployedSlot <= 7 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidMissionProgress(data) {
+      return data.keys().hasAll([
+          'missionId', 'completed', 'stars', 'bestTimeSec', 'clears', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'missionId', 'completed', 'stars', 'bestTimeSec', 'clears', 'createdAt', 'updatedAt'
+        ]) &&
+        data.missionId is string && data.missionId.size() >= 1 && data.missionId.size() <= 64 &&
+        data.completed is bool &&
+        data.stars is int && data.stars >= 0 && data.stars <= 3 &&
+        data.bestTimeSec is int && data.bestTimeSec >= 0 && data.bestTimeSec <= 36000 &&
+        data.clears is int && data.clears >= 0 && data.clears <= 100000 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCommanderIntel(data) {
+      return data.keys().hasAll([
+          'commanderId', 'encounters', 'defeats', 'captured',
+          'intelConfidence', 'intelFreshness', 'lastTactic', 'assignedRecon', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'commanderId', 'encounters', 'defeats', 'captured',
+          'intelConfidence', 'intelFreshness', 'lastTactic', 'assignedRecon', 'createdAt', 'updatedAt'
+        ]) &&
+        data.commanderId is string && data.commanderId.size() >= 1 && data.commanderId.size() <= 64 &&
+        data.encounters is int && data.encounters >= 0 && data.encounters <= 100000 &&
+        data.defeats is int && data.defeats >= 0 && data.defeats <= 100000 &&
+        data.captured is bool &&
+        data.intelConfidence is int && data.intelConfidence >= 0 && data.intelConfidence <= 100 &&
+        data.intelFreshness is int && data.intelFreshness >= 0 && data.intelFreshness <= 100 &&
+        data.lastTactic is string && data.lastTactic.size() >= 1 && data.lastTactic.size() <= 64 &&
+        data.assignedRecon is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidCommanderProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidCommanderProfile(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'callsign', 'credits', 'salvage', 'totalBattles', 'victories', 'orbitalWingRank', 'updatedAt'
+        ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /units/{unitId} {
+        allow get: if isOwner(userId) && isValidId(unitId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(unitId) &&
+          isValidUnitProgression(incoming());
+
+        allow update: if isOwner(userId) &&
+          isValidId(unitId) &&
+          isValidUnitProgression(incoming()) &&
+          incoming().templateId == existing().templateId &&
+          incoming().category == existing().category &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'level', 'xp',
+            'trainedWisdom', 'trainedConstitution', 'trainedStrength', 'trainedCharisma',
+            'equippedWeaponId', 'equippedArmorId', 'equippedChipId',
+            'weaponRank', 'armorRank', 'chipRank',
+            'selectedActiveId', 'selectedPassiveId',
+            'activeRank', 'passiveRank', 'ultimateRank',
+            'battlesFought', 'deployedSlot', 'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(unitId);
+      }
+
+      match /missions/{missionId} {
+        allow get: if isOwner(userId) && isValidId(missionId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(missionId) &&
+          isValidMissionProgress(incoming());
+
+        allow update: if isOwner(userId) &&
+          isValidId(missionId) &&
+          isValidMissionProgress(incoming()) &&
+          incoming().missionId == existing().missionId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'completed', 'stars', 'bestTimeSec', 'clears', 'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(missionId);
+      }
+
+      match /intel/{commanderId} {
+        allow get: if isOwner(userId) && isValidId(commanderId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(commanderId) &&
+          isValidCommanderIntel(incoming());
+
+        allow update: if isOwner(userId) &&
+          isValidId(commanderId) &&
+          isValidCommanderIntel(incoming()) &&
+          incoming().commanderId == existing().commanderId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'encounters', 'defeats', 'captured',
+            'intelConfidence', 'intelFreshness', 'lastTactic', 'assignedRecon', 'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(commanderId);
+      }
+    }
+  }
+}

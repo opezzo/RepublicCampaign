@@ -1,0 +1,111 @@
+{
+  "entities": {
+    "CommanderProfile": {
+      "title": "CommanderProfile",
+      "description": "Authenticated Republic Commander profile and campaign economy state",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "callsign": { "type": "string", "description": "Commander callsign" },
+        "credits": { "type": "integer", "description": "Earnable Republic Requisition Credits" },
+        "salvage": { "type": "integer", "description": "Earnable Separatist Alloy Salvage" },
+        "totalBattles": { "type": "integer", "description": "Total battles fought" },
+        "victories": { "type": "integer", "description": "Total battle victories" },
+        "orbitalWingRank": { "type": "integer", "description": "Republic Fleet Orbital Support Wing rank" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp" }
+      },
+      "required": ["userId", "callsign", "credits", "salvage", "totalBattles", "victories", "orbitalWingRank", "createdAt", "updatedAt"]
+    },
+    "UnitProgression": {
+      "title": "UnitProgression",
+      "description": "Individual Clone Trooper Squad, Leader, or Fleet Ship progression and loadout",
+      "type": "object",
+      "properties": {
+        "templateId": { "type": "string", "description": "Static unit definition identifier" },
+        "category": { "type": "string", "enum": ["SQUAD", "LEADER", "SHIP"] },
+        "level": { "type": "integer" },
+        "xp": { "type": "integer" },
+        "trainedWisdom": { "type": "integer" },
+        "trainedConstitution": { "type": "integer" },
+        "trainedStrength": { "type": "integer" },
+        "trainedCharisma": { "type": "integer" },
+        "equippedWeaponId": { "type": "string" },
+        "equippedArmorId": { "type": "string" },
+        "equippedChipId": { "type": "string" },
+        "weaponRank": { "type": "integer" },
+        "armorRank": { "type": "integer" },
+        "chipRank": { "type": "integer" },
+        "selectedActiveId": { "type": "string" },
+        "selectedPassiveId": { "type": "string" },
+        "activeRank": { "type": "integer" },
+        "passiveRank": { "type": "integer" },
+        "ultimateRank": { "type": "integer" },
+        "battlesFought": { "type": "integer" },
+        "deployedSlot": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "templateId", "category", "level", "xp",
+        "trainedWisdom", "trainedConstitution", "trainedStrength", "trainedCharisma",
+        "equippedWeaponId", "equippedArmorId", "equippedChipId",
+        "weaponRank", "armorRank", "chipRank",
+        "selectedActiveId", "selectedPassiveId",
+        "activeRank", "passiveRank", "ultimateRank",
+        "battlesFought", "deployedSlot", "createdAt", "updatedAt"
+      ]
+    },
+    "MissionProgress": {
+      "title": "MissionProgress",
+      "description": "Campaign theater mission completion status and records",
+      "type": "object",
+      "properties": {
+        "missionId": { "type": "string" },
+        "completed": { "type": "boolean" },
+        "stars": { "type": "integer" },
+        "bestTimeSec": { "type": "integer" },
+        "clears": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["missionId", "completed", "stars", "bestTimeSec", "clears", "createdAt", "updatedAt"]
+    },
+    "CommanderIntel": {
+      "title": "CommanderIntel",
+      "description": "Persistent enemy commander encounter history and Republic Intel HQ report state",
+      "type": "object",
+      "properties": {
+        "commanderId": { "type": "string" },
+        "encounters": { "type": "integer" },
+        "defeats": { "type": "integer" },
+        "captured": { "type": "boolean" },
+        "intelConfidence": { "type": "integer" },
+        "intelFreshness": { "type": "integer" },
+        "lastTactic": { "type": "string" },
+        "assignedRecon": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["commanderId", "encounters", "defeats", "captured", "intelConfidence", "intelFreshness", "lastTactic", "assignedRecon", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/CommanderProfile" },
+      "description": "Authenticated user commander profile and economy state"
+    },
+    "/users/{userId}/units/{unitId}": {
+      "schema": { "$ref": "#/entities/UnitProgression" },
+      "description": "User-owned clone squads, leaders, and fleet ships progression"
+    },
+    "/users/{userId}/missions/{missionId}": {
+      "schema": { "$ref": "#/entities/MissionProgress" },
+      "description": "User campaign mission unlocks, clears, and best times"
+    },
+    "/users/{userId}/intel/{commanderId}": {
+      "schema": { "$ref": "#/entities/CommanderIntel" },
+      "description": "Enemy commander persistent AI history and Republic Intel HQ dossier state"
+    }
+  }
+}

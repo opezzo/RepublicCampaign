@@ -87,6 +87,25 @@ jobs:
             exit 1
           fi
 
+      - name: Report debug signing certificate SHA-1
+        shell: bash
+        run: |
+          set -euo pipefail
+          SHA1="$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | sed -n 's/^[[:space:]]*SHA1:[[:space:]]*//p' | head -n 1)"
+          if [ -z "${SHA1}" ]; then
+            echo "Error: unable to extract SHA-1 fingerprint from debug.keystore."
+            exit 1
+          fi
+          SHA1_HEX="$(printf '%s' "${SHA1//:/}" | tr '[:upper:]' '[:lower:]')"
+          echo "Debug keystore SHA-1 fingerprint: ${SHA1}"
+          if [ -f app/google-services.json ]; then
+            if grep -qi "${SHA1_HEX}" app/google-services.json; then
+              echo "Firebase SHA-1 check: MATCHED in app/google-services.json."
+            else
+              echo "::warning::Debug keystore SHA-1 (${SHA1}) is NOT registered in app/google-services.json. Google Sign-In will reject this APK until this SHA-1 is added in Firebase Console and app/google-services.json is updated (or debug.keystore.base64 is synced)."
+            fi
+          fi
+
       - name: Set up Gradle with caching
         uses: gradle/actions/setup-gradle@v4
         with:

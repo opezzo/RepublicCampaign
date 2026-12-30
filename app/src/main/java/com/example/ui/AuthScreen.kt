@@ -48,6 +48,8 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.ui.theme.CharcoalPanel
@@ -63,6 +65,7 @@ import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
@@ -112,14 +115,23 @@ fun attemptAutoSignIn(
             val cred = credentialManager.getCredential(activity, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
-                onAuthSuccess()
+                if (token.isBlank()) {
+                    onUnauthenticated()
+                    return@launch
+                }
+                val authResult = Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                if (authResult.user != null || Firebase.auth.currentUser != null) {
+                    onAuthSuccess()
+                } else {
+                    onUnauthenticated()
+                }
             } else {
                 onUnauthenticated()
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w("Auth", "Silent auto sign-in skipped (${e::class.java.simpleName}): ${e.message}")
             onUnauthenticated()
         }
     }
@@ -143,6 +155,10 @@ fun onGoogleSignInClicked(
         onAuthError("Google Sign-In configuration missing: default_web_client_id not found")
         return
     }
+    if (clientId.isBlank()) {
+        onAuthError("Google Sign-In configuration invalid: default_web_client_id is blank")
+        return
+    }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
     val request = GetCredentialRequest.Builder()
         .addCredentialOption(signInOption)
@@ -152,19 +168,47 @@ fun onGoogleSignInClicked(
             val cred = credentialManager.getCredential(activity, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
-                onAuthSuccess()
+                if (token.isBlank()) {
+                    onAuthError("Google Sign-In returned an empty ID token.")
+                    return@launch
+                }
+                val authResult = Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                if (authResult.user != null || Firebase.auth.currentUser != null) {
+                    onAuthSuccess()
+                } else {
+                    Log.e("Auth", "Firebase signInWithCredential completed with null user")
+                    onAuthError("Firebase Authentication completed without an active user session.")
+                }
             } else {
-                onAuthError("Unexpected credential type")
+                Log.e("Auth", "Unexpected credential type: ${cred.type}")
+                onAuthError("Unexpected credential type: ${cred.type}")
             }
         } catch (e: GetCredentialCancellationException) {
-            Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
+            val detail = e.message?.trim().orEmpty()
+            Log.w("Auth", "Google Sign-In cancelled (${e.type}): $detail", e)
+            val msg = if (detail.isNotEmpty()) {
+                "Google Sign-In did not complete (${e.type}: $detail). If this happened after choosing an account, verify this APK's SHA-1 fingerprint is registered in Firebase."
+            } else {
+                "Google Sign-In was cancelled (${e.type}). If this happened after choosing an account, verify this APK's SHA-1 fingerprint is registered in Firebase."
+            }
             onAuthCancelled()
+            onAuthError(msg)
+        } catch (e: NoCredentialException) {
+            val detail = e.message?.trim().orEmpty()
+            Log.e("Auth", "No Google credentials available (${e.type}): $detail", e)
+            onAuthError("No Google credential available (${e.type}${if (detail.isNotEmpty()) ": $detail" else ""}). Verify device Google account, Play services, and Firebase SHA-1.")
+        } catch (e: GetCredentialException) {
+            val detail = e.message?.trim().orEmpty()
+            Log.e("Auth", "Credential Manager failed (${e.type}): $detail", e)
+            onAuthError("Google Sign-In error (${e.type}${if (detail.isNotEmpty()) ": $detail" else ""}). Verify Web OAuth Client ID and Firebase SHA-1.")
+        } catch (e: FirebaseAuthException) {
+            Log.e("Auth", "Firebase Auth failed (${e.errorCode}): ${e.message}", e)
+            onAuthError("Firebase Auth failed (${e.errorCode}): ${e.localizedMessage ?: "Ensure Google provider is enabled in Firebase Console."}")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Sign in failed")
+            Log.e("Auth", "Google Sign-In failed (${e::class.java.simpleName})", e)
+            onAuthError("${e::class.java.simpleName}: ${e.localizedMessage ?: "Sign in failed"}")
         }
     }
 }

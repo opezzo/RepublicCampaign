@@ -433,6 +433,7 @@ private fun DrawScope.drawFriendlySilhouette(
         SilhouetteStyle.HEAVY_Z6 -> CloneArmorMuted
         SilhouetteStyle.SNIPER -> Color(0xFF38BDF8)
         SilhouetteStyle.ANTI_ARMOR -> TacticalAmber
+        SilhouetteStyle.SHOCK_TROOPER -> RepublicCrimson
         SilhouetteStyle.JEDI_GENERAL -> JediEmerald
         else -> RepublicCrimson
     }
@@ -481,6 +482,24 @@ private fun DrawScope.drawFriendlySilhouette(
         end = Offset(pos.x + w * 0.32f, pos.y - h * 0.68f),
         strokeWidth = 4f * scale,
     )
+
+    // Shock Trooper angular chest V-chevron & squared heavy pauldrons
+    if (unit.silhouette == SilhouetteStyle.SHOCK_TROOPER) {
+        drawLine(
+            color = RepublicCrimson,
+            start = Offset(pos.x - w * 0.22f, pos.y - h * 0.62f),
+            end = Offset(pos.x, pos.y - h * 0.48f),
+            strokeWidth = 3.2f * scale,
+            cap = StrokeCap.Square,
+        )
+        drawLine(
+            color = RepublicCrimson,
+            start = Offset(pos.x + w * 0.22f, pos.y - h * 0.62f),
+            end = Offset(pos.x, pos.y - h * 0.48f),
+            strokeWidth = 3.2f * scale,
+            cap = StrokeCap.Square,
+        )
+    }
 
     // Helmet / Head Silhouette
     if (unit.silhouette == SilhouetteStyle.JEDI_GENERAL) {
@@ -535,6 +554,25 @@ private fun DrawScope.drawFriendlySilhouette(
             strokeWidth = gunThickness,
             cap = StrokeCap.Square,
         )
+
+        // Angular 2003 Clone Wars Riot Blast Shield for Shock Troopers
+        if (unit.silhouette == SilhouetteStyle.SHOCK_TROOPER) {
+            path.reset()
+            path.moveTo(pos.x - w * 0.46f, pos.y - h * 0.70f)
+            path.lineTo(pos.x - w * 0.14f, pos.y - h * 0.76f)
+            path.lineTo(pos.x - w * 0.10f, pos.y - h * 0.22f)
+            path.lineTo(pos.x - w * 0.42f, pos.y - h * 0.16f)
+            path.close()
+            drawPath(path, color = if (flash) Color.White else Color(0xFF334155))
+            drawPath(path, color = Color.Black, style = Stroke(width = 1.8f * scale))
+            drawLine(
+                color = RepublicCrimson,
+                start = Offset(pos.x - w * 0.28f, pos.y - h * 0.68f),
+                end = Offset(pos.x - w * 0.25f, pos.y - h * 0.24f),
+                strokeWidth = 3.2f * scale,
+                cap = StrokeCap.Square,
+            )
+        }
     }
 
     // Commando / Jedi Shield shimmer

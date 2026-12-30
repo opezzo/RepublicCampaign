@@ -114,6 +114,7 @@ object ProgressionRules {
         val roleHpScale = when (template.role) {
             UnitRole.COMMANDO, UnitRole.JEDI_GENERAL -> 1.35f
             UnitRole.HEAVY, UnitRole.CLONE_COMMANDER, UnitRole.CAPITAL_SHIP -> 1.25f
+            UnitRole.SHOCK_TROOPER -> 1.22f
             UnitRole.SNIPER, UnitRole.ARF_RECON -> 0.85f
             else -> 1.0f
         }

@@ -109,4 +109,70 @@ class CombatAndProgressionTest {
         assertNotNull(snap.outcome)
         assertEquals(4, snap.outcome!!.unitContributions.size)
     }
+
+    @Test
+    fun shockTrooperVariantIntegratesWithProgressionEquipmentAndCombat() {
+        val tpl = UnitCatalog.templateById("shock_coruscant")
+        assertEquals("shock_coruscant", tpl.id)
+        assertEquals(0L.toInt(), tpl.recruitCostCredits.coerceAtMost(0))
+        assertTrue("Shock trooper should have earnable credit cost only", tpl.recruitCostCredits > 0)
+        assertTrue("Shock trooper should have shield capability", tpl.hasEnergyShield)
+
+        val weapon = UnitCatalog.equipmentById(tpl.defaultWeaponId)
+        val armor = UnitCatalog.equipmentById(tpl.defaultArmorId)
+        val chip = UnitCatalog.equipmentById(tpl.defaultChipId)
+        val passive = tpl.passiveOptions.first()
+
+        val rank1Stats = ProgressionRules.computeStatBreakdown(
+            template = tpl,
+            level = 5,
+            trained = AttributeBlock(1, 5, 2, 0),
+            weaponRank = 1,
+            armorRank = 1,
+            chipRank = 1,
+            weaponDef = weapon,
+            armorDef = armor,
+            chipDef = chip,
+            passiveDef = passive,
+            passiveRank = 1,
+        )
+        val rank5Stats = ProgressionRules.computeStatBreakdown(
+            template = tpl,
+            level = 5,
+            trained = AttributeBlock(1, 5, 2, 0),
+            weaponRank = 5,
+            armorRank = 5,
+            chipRank = 3,
+            weaponDef = weapon,
+            armorDef = armor,
+            chipDef = chip,
+            passiveDef = passive,
+            passiveRank = 2,
+        )
+        assertTrue("Upgrading gear should increase maxHp", rank5Stats.maxHp > rank1Stats.maxHp)
+        assertTrue("Upgrading gear should increase maxShield", rank5Stats.maxShield > rank1Stats.maxShield)
+        assertTrue("Upgrading gear should increase attackDamage", rank5Stats.attackDamage > rank1Stats.attackDamage)
+
+        val engine = CombatEngine(
+            mission = CampaignCatalog.missions.first(),
+            deployedSquads = listOf(
+                DeployedSquadSpec(
+                    unitId = "unit_shock_coruscant",
+                    template = tpl,
+                    level = 5,
+                    stats = rank5Stats,
+                    slotIndex = 0,
+                    activeId = tpl.activeOptions.first().id,
+                    passiveId = passive.id,
+                    activeRank = 2,
+                    passiveRank = 2,
+                    ultimateRank = 1,
+                ),
+            ),
+            orbitalWingRank = 1,
+            intelBonusAccuracy = 0f,
+        )
+        val snap = engine.step(0.05f)
+        assertEquals(tpl.squadSize, snap.units.count { it.isFriendly })
+    }
 }

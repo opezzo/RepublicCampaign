@@ -10,10 +10,10 @@ enum class MissionType(val label: String) {
 }
 
 enum class TheaterEnvironment(val label: String, val accentHex: Long) {
-    MUUNILINST_SPIRE("Muunilinst Spire", 0xFFD92B2B),
-    HYPORI_RUINS("Hypori Wastes", 0xFFF59E0B),
-    JABIIM_TRENCH("Jabiim Mudflats", 0xFF38BDF8),
-    RHEN_VAR_CITADEL("Rhen Var Citadel", 0xFF94A3B8),
+    MUUNILINST_SPIRE("Muunilinst Spire", 0xFFC8321F),
+    HYPORI_RUINS("Hypori Wastes", 0xFFD65F1E),
+    JABIIM_TRENCH("Jabiim Mudflats", 0xFF56769B),
+    RHEN_VAR_CITADEL("Rhen Var Citadel", 0xFFB7AC90),
 }
 
 enum class EnemyUnitType(
@@ -31,6 +31,8 @@ enum class EnemyUnitType(
     DROIDEKA("Droideka Destroyer", 110f, 140f, 18.0f, 0.72f, 0.56f, 0.075f, 4),
     BX_COMMANDO("BX Commando Droid", 125f, 0f, 19.5f, 0.85f, 0.50f, 0.115f, 3),
     COMMANDER_TACTICAL("Tactical Droid Commander", 340f, 95f, 22.0f, 1.25f, 0.62f, 0.055f, 6),
+    AAT_TANK("AAT Assault Tank", 390f, 0f, 26.0f, 1.65f, 0.68f, 0.045f, 5),
+    SPIDER_WALKER_BOSS("OG-9 Siege Spider Boss", 580f, 160f, 28.0f, 1.35f, 0.72f, 0.038f, 8),
 }
 
 enum class EnemyCommanderPersonality(val label: String, val description: String) {
@@ -144,14 +146,14 @@ object CampaignCatalog {
             commanderId = "cmd_tactical_k2",
             recommendedLevel = 3,
             durationGoalSec = 85,
-            objectiveSummary = "Hold the Republic forward line against flanking BX Commando waves.",
+            objectiveSummary = "Hold the Republic forward line against flanking BX Commandos and AAT armor.",
             rewardCredits = 210,
             rewardSalvage = 45,
             baseXpReward = 190,
             initialEnemies = mapOf(EnemyUnitType.B1_DROID to 5, EnemyUnitType.BX_COMMANDO to 3),
             waves = listOf(
                 EnemyWaveDef(12f, mapOf(EnemyUnitType.B2_SUPER to 3, EnemyUnitType.DROIDEKA to 1)),
-                EnemyWaveDef(26f, mapOf(EnemyUnitType.BX_COMMANDO to 3, EnemyUnitType.COMMANDER_TACTICAL to 1)),
+                EnemyWaveDef(26f, mapOf(EnemyUnitType.BX_COMMANDO to 2, EnemyUnitType.AAT_TANK to 1, EnemyUnitType.COMMANDER_TACTICAL to 1)),
             ),
         ),
         MissionDef(
@@ -164,13 +166,13 @@ object CampaignCatalog {
             commanderId = "cmd_siege_krath",
             recommendedLevel = 5,
             durationGoalSec = 95,
-            objectiveSummary = "Shatter shielded Droideka emplacements guarding the Hypori droid foundry.",
+            objectiveSummary = "Shatter shielded Droideka emplacements and AAT armor guarding the Hypori foundry.",
             rewardCredits = 270,
             rewardSalvage = 65,
             baseXpReward = 250,
             initialEnemies = mapOf(EnemyUnitType.B2_SUPER to 4, EnemyUnitType.DROIDEKA to 2),
             waves = listOf(
-                EnemyWaveDef(15f, mapOf(EnemyUnitType.B1_DROID to 5, EnemyUnitType.DROIDEKA to 2)),
+                EnemyWaveDef(15f, mapOf(EnemyUnitType.B1_DROID to 4, EnemyUnitType.DROIDEKA to 2, EnemyUnitType.AAT_TANK to 1)),
                 EnemyWaveDef(30f, mapOf(EnemyUnitType.B2_SUPER to 3, EnemyUnitType.COMMANDER_TACTICAL to 1)),
             ),
         ),
@@ -184,14 +186,14 @@ object CampaignCatalog {
             commanderId = "cmd_swarmlord_v7",
             recommendedLevel = 8,
             durationGoalSec = 105,
-            objectiveSummary = "Eliminate ST-77's relentless stormfront battalions to clear the extraction corridor.",
+            objectiveSummary = "Break ST-77's armored stormfront columns and destroy the Siege Spider vanguard.",
             rewardCredits = 340,
             rewardSalvage = 85,
             baseXpReward = 320,
-            initialEnemies = mapOf(EnemyUnitType.B1_DROID to 7, EnemyUnitType.B2_SUPER to 3, EnemyUnitType.BX_COMMANDO to 2),
+            initialEnemies = mapOf(EnemyUnitType.B1_DROID to 6, EnemyUnitType.B2_SUPER to 3, EnemyUnitType.BX_COMMANDO to 2),
             waves = listOf(
-                EnemyWaveDef(14f, mapOf(EnemyUnitType.B2_SUPER to 4, EnemyUnitType.DROIDEKA to 2)),
-                EnemyWaveDef(28f, mapOf(EnemyUnitType.BX_COMMANDO to 4, EnemyUnitType.DROIDEKA to 1, EnemyUnitType.COMMANDER_TACTICAL to 1)),
+                EnemyWaveDef(14f, mapOf(EnemyUnitType.B2_SUPER to 3, EnemyUnitType.DROIDEKA to 2, EnemyUnitType.AAT_TANK to 1)),
+                EnemyWaveDef(28f, mapOf(EnemyUnitType.BX_COMMANDO to 3, EnemyUnitType.SPIDER_WALKER_BOSS to 1, EnemyUnitType.COMMANDER_TACTICAL to 1)),
             ),
         ),
         MissionDef(
@@ -204,14 +206,14 @@ object CampaignCatalog {
             commanderId = "cmd_citadel_alpha",
             recommendedLevel = 12,
             durationGoalSec = 120,
-            objectiveSummary = "Outmaneuver Super Tactical Overseer Kalani-X and capture the northern relay.",
+            objectiveSummary = "Outmaneuver Super Tactical Kalani-X and topple the Citadel Siege Spider.",
             rewardCredits = 450,
             rewardSalvage = 120,
             baseXpReward = 440,
             initialEnemies = mapOf(EnemyUnitType.B2_SUPER to 4, EnemyUnitType.DROIDEKA to 3, EnemyUnitType.BX_COMMANDO to 3),
             waves = listOf(
-                EnemyWaveDef(15f, mapOf(EnemyUnitType.B2_SUPER to 4, EnemyUnitType.BX_COMMANDO to 3)),
-                EnemyWaveDef(30f, mapOf(EnemyUnitType.DROIDEKA to 2, EnemyUnitType.B2_SUPER to 3, EnemyUnitType.COMMANDER_TACTICAL to 1)),
+                EnemyWaveDef(15f, mapOf(EnemyUnitType.B2_SUPER to 3, EnemyUnitType.BX_COMMANDO to 3, EnemyUnitType.AAT_TANK to 1)),
+                EnemyWaveDef(30f, mapOf(EnemyUnitType.DROIDEKA to 2, EnemyUnitType.SPIDER_WALKER_BOSS to 1, EnemyUnitType.COMMANDER_TACTICAL to 1)),
             ),
         ),
     )

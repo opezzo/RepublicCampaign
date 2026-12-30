@@ -19,12 +19,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -33,26 +30,28 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
-import com.example.R
 import com.example.domain.CampaignCatalog
 import com.example.domain.MissionDef
-import com.example.ui.theme.CharcoalPanel
-import com.example.ui.theme.CloneArmorMuted
-import com.example.ui.theme.CloneArmorWhite
-import com.example.ui.theme.GunmetalSurface
-import com.example.ui.theme.HoloCyan
-import com.example.ui.theme.JediEmerald
-import com.example.ui.theme.ObsidianNight
-import com.example.ui.theme.RepublicCrimson
-import com.example.ui.theme.SlateBorder
-import com.example.ui.theme.TacticalAmber
+import com.example.ui.components.PosterHeroMode
+import com.example.ui.components.PosterPanelCard
+import com.example.ui.components.PosterSectionHeader
+import com.example.ui.components.TheatricalHeroPoster
+import com.example.ui.theme.OswaldFamily
+import com.example.ui.theme.PosterAgedCream
+import com.example.ui.theme.PosterBorderInk
+import com.example.ui.theme.PosterBurntOrange
+import com.example.ui.theme.PosterCharcoalInk
+import com.example.ui.theme.PosterCreamRule
+import com.example.ui.theme.PosterGoldHighlight
+import com.example.ui.theme.PosterMutedCream
+import com.example.ui.theme.PosterPanelNavy
+import com.example.ui.theme.PosterSageHighlight
+import com.example.ui.theme.PosterSlateSurface
+import com.example.ui.theme.PosterSteelBlue
+import com.example.ui.theme.PosterVermilion
 
 @Composable
 fun CampaignScreen(
@@ -60,68 +59,54 @@ fun CampaignScreen(
     onDeployMission: (MissionDef) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val previewPainter = if (LocalInspectionMode.current) {
-        painterResource(R.drawable.img_campaign_hero_1798594906241)
-    } else null
-
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = modifier.fillMaxSize(),
     ) {
         item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = CharcoalPanel),
-                border = BorderStroke(1.5.dp, SlateBorder),
+            PosterPanelCard(
+                accentBorder = PosterBurntOrange,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Column {
-                    AsyncImage(
-                        model = R.drawable.img_campaign_hero_1798594906241,
-                        contentDescription = "Galactic Campaign Frontline",
-                        placeholder = previewPainter,
-                        error = previewPainter,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(16f / 9f),
+                TheatricalHeroPoster(
+                    mode = PosterHeroMode.CAMPAIGN_WAR,
+                    title = "GALACTIC WAR THEATERS",
+                    billingLine = "UNLIMITED CAMPAIGN • ADAPTIVE SEPARATIST AI",
+                    yearTag = "EPISODE CHRONICLES",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 10f),
+                )
+                Column(modifier = Modifier.padding(14.dp)) {
+                    PosterSectionHeader(
+                        title = "Formation Readiness",
+                        subtitle = "Deploy up to 6 squads and 2 commanders across active theaters.",
+                        accentColor = PosterGoldHighlight,
                     )
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Text(
-                            text = "GALACTIC WAR THEATERS",
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = CloneArmorWhite,
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        ReadinessChip(
+                            label = "SQUADS",
+                            value = "${hubState.deployedSquads.size}/6",
+                            accent = PosterSteelBlue,
+                            modifier = Modifier.weight(1f),
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Unlimited replayability • No stamina locks • Adaptive Separatist Command AI",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = HoloCyan,
+                        ReadinessChip(
+                            label = "LEADERS",
+                            value = "${hubState.deployedLeaders.size}/2",
+                            accent = PosterGoldHighlight,
+                            modifier = Modifier.weight(1f),
                         )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            ReadinessChip(
-                                label = "SQUADS",
-                                value = "${hubState.deployedSquads.size}/6",
-                                accent = HoloCyan,
-                                modifier = Modifier.weight(1f),
-                            )
-                            ReadinessChip(
-                                label = "LEADERS",
-                                value = "${hubState.deployedLeaders.size}/2",
-                                accent = TacticalAmber,
-                                modifier = Modifier.weight(1f),
-                            )
-                            ReadinessChip(
-                                label = "POWER",
-                                value = "${hubState.totalDeployedPower}",
-                                accent = JediEmerald,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
+                        ReadinessChip(
+                            label = "POWER",
+                            value = "${hubState.totalDeployedPower}",
+                            accent = PosterSageHighlight,
+                            modifier = Modifier.weight(1f),
+                        )
                     }
                 }
             }
@@ -157,8 +142,8 @@ private fun ReadinessChip(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        color = GunmetalSurface,
-        border = BorderStroke(1.dp, SlateBorder),
+        color = PosterSlateSurface,
+        border = BorderStroke(1.dp, PosterCreamRule.copy(alpha = 0.7f)),
         shape = MaterialTheme.shapes.small,
         modifier = modifier,
     ) {
@@ -166,7 +151,7 @@ private fun ReadinessChip(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
         ) {
-            Text(text = label, style = MaterialTheme.typography.labelSmall, color = CloneArmorMuted)
+            Text(text = label, style = MaterialTheme.typography.labelSmall, color = PosterMutedCream)
             Text(text = value, style = MaterialTheme.typography.titleMedium, color = accent)
         }
     }
@@ -185,11 +170,17 @@ private fun MissionCard(
     onDeploy: () -> Unit,
 ) {
     val theaterColor = Color(mission.theater.accentHex)
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = if (unlocked) CharcoalPanel else CharcoalPanel.copy(alpha = 0.55f),
-        ),
-        border = BorderStroke(1.2.dp, if (unlocked) theaterColor.copy(alpha = 0.7f) else SlateBorder),
+    val chapterNumeral = when (mission.orderIndex) {
+        1 -> "CHAPTER I"
+        2 -> "CHAPTER II"
+        3 -> "CHAPTER III"
+        4 -> "CHAPTER IV"
+        else -> "CHAPTER V"
+    }
+
+    PosterPanelCard(
+        containerColor = if (unlocked) PosterPanelNavy else PosterPanelNavy.copy(alpha = 0.62f),
+        accentBorder = if (unlocked) theaterColor else PosterBorderInk,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -199,14 +190,14 @@ private fun MissionCard(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Surface(
-                    color = theaterColor.copy(alpha = 0.2f),
+                    color = theaterColor.copy(alpha = 0.20f),
                     border = BorderStroke(1.dp, theaterColor),
                     shape = MaterialTheme.shapes.extraSmall,
                 ) {
                     Text(
-                        text = "${mission.theater.label.uppercase()} • ${mission.missionType.label.uppercase()}",
+                        text = "$chapterNumeral • ${mission.theater.label.uppercase()} • ${mission.missionType.label.uppercase()}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = CloneArmorWhite,
+                        color = PosterAgedCream,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                     )
                 }
@@ -216,7 +207,7 @@ private fun MissionCard(
                             Icon(
                                 imageVector = Icons.Default.Star,
                                 contentDescription = null,
-                                tint = if (idx < stars) TacticalAmber else SlateBorder,
+                                tint = if (idx < stars) PosterGoldHighlight else PosterBorderInk,
                                 modifier = Modifier.size(16.dp),
                             )
                         }
@@ -225,22 +216,22 @@ private fun MissionCard(
                     Text(
                         text = "REC LV.${mission.recommendedLevel}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = TacticalAmber,
+                        color = PosterGoldHighlight,
                     )
                 }
             }
 
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "${mission.orderIndex}. ${mission.title}",
+                text = mission.title.uppercase(),
                 style = MaterialTheme.typography.titleMedium,
-                color = CloneArmorWhite,
+                color = PosterAgedCream,
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = mission.objectiveSummary,
                 style = MaterialTheme.typography.bodySmall,
-                color = CloneArmorMuted,
+                color = PosterMutedCream,
             )
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -249,30 +240,32 @@ private fun MissionCard(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    text = "Enemy CO: $commanderName ($personalityLabel)",
+                    text = "ENEMY CO: $commanderName ($personalityLabel)",
+                    fontFamily = OswaldFamily,
                     style = MaterialTheme.typography.labelSmall,
-                    color = TacticalAmber,
+                    color = PosterGoldHighlight,
                 )
                 Text(
-                    text = "Intel $intelConfidence%",
+                    text = "INTEL $intelConfidence%",
+                    fontFamily = OswaldFamily,
                     style = MaterialTheme.typography.labelSmall,
-                    color = HoloCyan,
+                    color = PosterSteelBlue,
                 )
             }
 
             if (bestTimeSec > 0) {
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "Best Clear: ${bestTimeSec}s • Reward: +${mission.rewardCredits} Cr / +${mission.rewardSalvage} Salvage",
+                    text = "BEST CLEAR: ${bestTimeSec}s • +${mission.rewardCredits} Cr / +${mission.rewardSalvage} Salvage",
                     style = MaterialTheme.typography.labelSmall,
-                    color = JediEmerald,
+                    color = PosterSageHighlight,
                 )
             } else {
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "Reward: +${mission.rewardCredits} Credits • +${mission.rewardSalvage} Salvage • +${mission.baseXpReward} XP",
+                    text = "REWARD: +${mission.rewardCredits} Credits • +${mission.rewardSalvage} Salvage • +${mission.baseXpReward} XP",
                     style = MaterialTheme.typography.labelSmall,
-                    color = CloneArmorMuted,
+                    color = PosterMutedCream,
                 )
             }
 
@@ -280,11 +273,12 @@ private fun MissionCard(
             Button(
                 onClick = onDeploy,
                 enabled = unlocked,
+                shape = MaterialTheme.shapes.small,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (completed) HoloCyan else RepublicCrimson,
-                    contentColor = if (completed) ObsidianNight else CloneArmorWhite,
-                    disabledContainerColor = GunmetalSurface,
-                    disabledContentColor = CloneArmorMuted,
+                    containerColor = if (completed) PosterBurntOrange else PosterVermilion,
+                    contentColor = PosterAgedCream,
+                    disabledContainerColor = PosterSlateSurface,
+                    disabledContentColor = PosterMutedCream,
                 ),
                 modifier = Modifier
                     .fillMaxWidth()

@@ -49,6 +49,7 @@ private class MutableTrooper(
     var attackTimer: Float,
     var stridePhase: Float = 0f,
     var flashTimer: Float = 0f,
+    var collisionCooldown: Float = 0f,
     var facingAngle: Float = -PI.toFloat() / 2f,
 ) {
     val alive: Boolean get() = hp > 0f
@@ -77,6 +78,43 @@ private class MutableEnemy(
 ) {
     val alive: Boolean get() = hp > 0f
 }
+
+private class MutableObstacle(
+    val id: String,
+    val kind: ObstacleKind,
+    var x: Float,
+    var y: Float,
+    val halfWidth: Float,
+    var hp: Float,
+    val maxHp: Float,
+    var isDisabled: Boolean = false,
+    var wrongUnitWarningTimer: Float = 0f,
+    var hintCooldown: Float = 0f,
+    var fireTimer: Float = 1.3f,
+    var suppressTimer: Float = 0f,
+    var flashTimer: Float = 0f,
+) {
+    val activeThreat: Boolean get() = hp > 0f && !isDisabled
+}
+
+private class MutableReward(
+    val id: String,
+    val kind: RewardKind,
+    var x: Float,
+    var y: Float,
+    var pulsePhase: Float = 0f,
+)
+
+private class MutableRouteSegment(
+    var yStart: Float,
+    var yEnd: Float,
+    val leftType: RouteLaneType,
+    val centerType: RouteLaneType,
+    val rightType: RouteLaneType,
+    val leftNote: String,
+    val centerNote: String,
+    val rightNote: String,
+)
 
 private class MutableProjectile(
     var x: Float,
@@ -132,15 +170,26 @@ class CombatEngine(
     private val squadRuntimes = deployedSquads.map { MutableSquadRuntime(it) }
     private val friendlies = mutableListOf<MutableTrooper>()
     private val enemies = mutableListOf<MutableEnemy>()
+    private val obstacles = mutableListOf<MutableObstacle>()
+    private val rewards = mutableListOf<MutableReward>()
+    private val routeSegments = mutableListOf<MutableRouteSegment>()
     private val projectiles = mutableListOf<MutableProjectile>()
     private val slashes = mutableListOf<MutableSlash>()
     private val explosions = mutableListOf<MutableExplosion>()
     private val floatingTexts = mutableListOf<MutableFloatingText>()
 
+    private val activeBuffTimers = mutableMapOf<RewardKind, Float>()
+
     private val rng = Random(mission.id.hashCode() + System.currentTimeMillis().toInt())
 
     private var phase = CombatPhase.ACTIVE
     private var elapsedSec = 0f
+    private var scrollDistance = 0f
+    private var currentAdvanceSpeed = 0.24f
+    private var collisionPauseTimer = 0f
+    private var nextSegmentSpawnDist = 0.45f
+    private var segmentPatternIdx = 0
+
     private var targetFormationOffsetX = 0f
     private var currentFormationOffsetX = 0f
     private var cameraSwayX = 0f
@@ -164,7 +213,7 @@ class CombatEngine(
     private var nextWaveIdx = 0
     private var totalEnemyCount = 0
     private var entitySeq = 0
-    private var tacticalAlert: String? = "ENGAGING ${commanderDef.name.uppercase()}"
+    private var tacticalAlert: String? = "ADVANCING ON ${commanderDef.name.uppercase()}"
     private var alertTimer = 3.5f
     private var outcome: CombatOutcomeSummary? = null
 
@@ -257,7 +306,7 @@ class CombatEngine(
             val hp = type.baseHp * levelScale
             val shield = type.baseShield * levelScale
             val dmg = type.baseDamage * (1f + (mission.recommendedLevel - 1) * 0.09f)
-            if (type == EnemyUnitType.COMMANDER_TACTICAL) {
+            if (type == EnemyUnitType.COMMANDER_TACTICAL || type == EnemyUnitType.SPIDER_WALKER_BOSS) {
                 commanderWasSpawned = true
             }
             enemies += MutableEnemy(
@@ -277,6 +326,140 @@ class CombatEngine(
                 flankSide = if (col < 2) -1f else 1f,
             )
         }
+    }
+
+    private fun spawnTacticalSegment() {
+        val levelScale = 1f + (mission.recommendedLevel - 1) * 0.11f
+        val leftX = -0.50f
+        val centerX = 0f
+        val rightX = 0.50f
+
+        when (segmentPatternIdx % 5) {
+            0 -> {
+                routeSegments += MutableRouteSegment(
+                    yStart = 1.04f,
+                    yEnd = 1.44f,
+                    leftType = RouteLaneType.SAFE_CORRIDOR,
+                    centerType = RouteLaneType.HIGH_RISK_CACHE,
+                    rightType = RouteLaneType.SPECIALIST_BREACH,
+                    leftNote = "CLEAR",
+                    centerNote = "HEAVY +DMG",
+                    rightNote = "EMP +ABILITY",
+                )
+                spawnObstacleInternal(ObstacleKind.REINFORCED_BARRICADE, centerX, 1.12f, levelScale)
+                spawnRewardInternal(RewardKind.DAMAGE_BOOST, centerX, 1.32f)
+                spawnObstacleInternal(ObstacleKind.ENERGY_BARRIER, rightX, 1.14f, levelScale)
+                spawnRewardInternal(RewardKind.ABILITY_CHARGE, rightX, 1.34f)
+            }
+            1 -> {
+                routeSegments += MutableRouteSegment(
+                    yStart = 1.04f,
+                    yEnd = 1.44f,
+                    leftType = RouteLaneType.SPECIALIST_BREACH,
+                    centerType = RouteLaneType.SAFE_CORRIDOR,
+                    rightType = RouteLaneType.EXPOSED_FLANK,
+                    leftNote = "AT +CMD",
+                    centerNote = "CLEAR",
+                    rightNote = "TURRET +ROF",
+                )
+                spawnObstacleInternal(ObstacleKind.ARMORED_BLOCKADE, leftX, 1.12f, levelScale)
+                spawnRewardInternal(RewardKind.COMMAND_RESERVE_BOOST, leftX, 1.32f)
+                spawnObstacleInternal(ObstacleKind.ELEVATED_EMPLACEMENT, rightX, 1.16f, levelScale)
+                spawnRewardInternal(RewardKind.FIRE_RATE_BOOST, rightX, 1.35f)
+            }
+            2 -> {
+                routeSegments += MutableRouteSegment(
+                    yStart = 1.04f,
+                    yEnd = 1.44f,
+                    leftType = RouteLaneType.HIGH_RISK_CACHE,
+                    centerType = RouteLaneType.SPECIALIST_BREACH,
+                    rightType = RouteLaneType.SAFE_CORRIDOR,
+                    leftNote = "BREACH +SHLD",
+                    centerNote = "EMP +ROF",
+                    rightNote = "CLEAR",
+                )
+                spawnObstacleInternal(ObstacleKind.DENSE_DEFENSIVE_NEST, leftX, 1.12f, levelScale)
+                spawnRewardInternal(RewardKind.DEFENSIVE_BOOST, leftX, 1.32f)
+                spawnObstacleInternal(ObstacleKind.ENERGY_BARRIER, centerX, 1.14f, levelScale)
+                spawnRewardInternal(RewardKind.FIRE_RATE_BOOST, centerX, 1.34f)
+            }
+            3 -> {
+                routeSegments += MutableRouteSegment(
+                    yStart = 1.04f,
+                    yEnd = 1.44f,
+                    leftType = RouteLaneType.EXPOSED_FLANK,
+                    centerType = RouteLaneType.SAFE_CORRIDOR,
+                    rightType = RouteLaneType.HIGH_RISK_CACHE,
+                    leftNote = "SNP +ABILITY",
+                    centerNote = "CLEAR",
+                    rightNote = "HEAVY +CMD",
+                )
+                spawnObstacleInternal(ObstacleKind.ELEVATED_EMPLACEMENT, leftX, 1.12f, levelScale)
+                spawnRewardInternal(RewardKind.ABILITY_CHARGE, leftX, 1.32f)
+                spawnObstacleInternal(ObstacleKind.REINFORCED_BARRICADE, rightX, 1.14f, levelScale)
+                spawnRewardInternal(RewardKind.COMMAND_RESERVE_BOOST, rightX, 1.34f)
+            }
+            else -> {
+                routeSegments += MutableRouteSegment(
+                    yStart = 1.04f,
+                    yEnd = 1.44f,
+                    leftType = RouteLaneType.SAFE_CORRIDOR,
+                    centerType = RouteLaneType.SPECIALIST_BREACH,
+                    rightType = RouteLaneType.HIGH_RISK_CACHE,
+                    leftNote = "CLEAR",
+                    centerNote = "AT +30% DMG",
+                    rightNote = "BREACH +SHLD",
+                )
+                spawnObstacleInternal(ObstacleKind.ARMORED_BLOCKADE, centerX, 1.13f, levelScale)
+                spawnRewardInternal(RewardKind.DAMAGE_BOOST, centerX, 1.33f)
+                spawnObstacleInternal(ObstacleKind.DENSE_DEFENSIVE_NEST, rightX, 1.14f, levelScale)
+                spawnRewardInternal(RewardKind.DEFENSIVE_BOOST, rightX, 1.34f)
+            }
+        }
+        segmentPatternIdx++
+    }
+
+    private fun spawnObstacleInternal(kind: ObstacleKind, x: Float, y: Float, levelScale: Float): MutableObstacle {
+        val baseHp = when (kind) {
+            ObstacleKind.REINFORCED_BARRICADE -> 165f
+            ObstacleKind.ENERGY_BARRIER -> 150f
+            ObstacleKind.ARMORED_BLOCKADE -> 195f
+            ObstacleKind.ELEVATED_EMPLACEMENT -> 145f
+            ObstacleKind.DENSE_DEFENSIVE_NEST -> 170f
+        } * levelScale
+        val obs = MutableObstacle(
+            id = "obs_${entitySeq++}",
+            kind = kind,
+            x = x.coerceIn(-0.82f, 0.82f),
+            y = y,
+            halfWidth = 0.17f,
+            hp = baseHp,
+            maxHp = baseHp,
+        )
+        obstacles += obs
+        return obs
+    }
+
+    private fun spawnRewardInternal(kind: RewardKind, x: Float, y: Float): MutableReward {
+        val reward = MutableReward(
+            id = "rew_${entitySeq++}",
+            kind = kind,
+            x = x.coerceIn(-0.82f, 0.82f),
+            y = y,
+            pulsePhase = rng.nextFloat() * 6.28f,
+        )
+        rewards += reward
+        return reward
+    }
+
+    // Deterministic entry points for unit tests covering specialist counters, collisions & rewards
+    internal fun spawnObstacleForTest(kind: ObstacleKind, x: Float, y: Float): String {
+        val levelScale = 1f + (mission.recommendedLevel - 1) * 0.11f
+        return spawnObstacleInternal(kind, x, y, levelScale).id
+    }
+
+    internal fun spawnRewardForTest(kind: RewardKind, x: Float, y: Float): String {
+        return spawnRewardInternal(kind, x, y).id
     }
 
     fun setFormationLateralTarget(deltaXNormalized: Float) {
@@ -353,12 +536,17 @@ class CombatEngine(
                 screenShake = 0.65f
                 val strikeDmg = 68f + orbitalWingRank * 18f
                 val aliveEnemies = enemies.filter { it.alive }
-                val targetY = aliveEnemies.minOfOrNull { it.y } ?: 0.58f
+                val targetY = aliveEnemies.minOfOrNull { it.y }
+                    ?: obstacles.firstOrNull { it.activeThreat }?.y
+                    ?: 0.58f
                 slashes += MutableSlash(x = 0f, y = targetY, radius = 0.9f, duration = 0.65f, isJedi = false, isGunship = true)
                 aliveEnemies.forEach { enemy ->
                     if (abs(enemy.y - targetY) < 0.25f) {
                         applyDamageToEnemy(enemy, strikeDmg, armorPen = 0.45f, sourceSquad = squadRuntimes.firstOrNull(), isCrit = true)
                     }
+                }
+                obstacles.filter { it.activeThreat && abs(it.y - targetY) < 0.30f }.forEach { obs ->
+                    applyDamageToObstacle(obs, strikeDmg * 1.4f, UnitRole.ANTI_ARMOR, squadRuntimes.firstOrNull())
                 }
                 setAlert("LAAT/i GUNSHIP STRAFE!")
             }
@@ -375,7 +563,6 @@ class CombatEngine(
         val cdr = runtime.spec.stats.cooldownReduction
         runtime.activeCooldown = (runtime.activeDef.cooldownSec * (1f - cdr)).coerceAtLeast(2.5f)
         executeAbilityEffect(runtime, aliveMembers, runtime.activeDef, isUltimate = false)
-        // Team ability synergy grants small ult charge to allies
         squadRuntimes.forEach { ally ->
             val bonus = if (ally == runtime) 10f else (3f + ally.spec.stats.totalAttributes.charisma * 0.04f)
             ally.ultimateCharge = (ally.ultimateCharge + bonus).coerceAtMost(100f)
@@ -415,27 +602,48 @@ class CombatEngine(
             AbilityEffectKind.RAPID_VOLLEY -> {
                 val shots = if (isUltimate) 4 else 2
                 members.forEach { trooper ->
-                    val target = findTargetFor(trooper) ?: return@forEach
-                    for (s in 0 until shots) {
-                        val spread = (s - shots / 2f) * 0.04f
-                        fireProjectile(trooper, target, baseDmg / shots * 1.35f, isMissile = false, isHeavy = true, spreadAngle = spread)
+                    val target = findTargetFor(trooper)
+                    if (target != null) {
+                        for (s in 0 until shots) {
+                            val spread = (s - shots / 2f) * 0.04f
+                            fireProjectile(trooper, target.x, target.y, baseDmg / shots * 1.35f, isMissile = false, isHeavy = true, spreadAngle = spread)
+                        }
+                    } else {
+                        val obsTarget = findObstacleTargetFor(trooper) ?: return@forEach
+                        for (s in 0 until shots) {
+                            val spread = (s - shots / 2f) * 0.04f
+                            fireProjectile(trooper, obsTarget.x, obsTarget.y, baseDmg / shots * 1.35f, isMissile = false, isHeavy = true, spreadAngle = spread)
+                        }
                     }
                 }
             }
             AbilityEffectKind.CONCUSSIVE_BLAST -> {
-                val target = findTargetFor(anchor)
-                if (target != null) {
-                    explosions += MutableExplosion(target.x, target.y, radius = if (isUltimate) 0.28f else 0.20f, duration = 0.55f, isEmp = true)
-                    enemies.filter { it.alive && hypot(it.x - target.x, it.y - target.y) <= (if (isUltimate) 0.30f else 0.22f) }
-                        .forEach { enemy ->
-                            if (enemy.shield > 0f) {
-                                enemy.shield = (enemy.shield - baseDmg * 1.6f).coerceAtLeast(0f)
-                            }
-                            enemy.slowTimer = 3.5f
-                            applyDamageToEnemy(enemy, baseDmg * 0.9f, armorPen = 0.35f, sourceSquad = runtime, isCrit = isUltimate)
+                val enemyTarget = findTargetFor(anchor)
+                val obsTarget = findObstacleTargetFor(anchor)
+                val impactX = enemyTarget?.x ?: obsTarget?.x ?: anchor.x
+                val impactY = enemyTarget?.y ?: obsTarget?.y ?: (anchor.y + 0.35f)
+                val blastRadius = if (isUltimate) 0.34f else 0.25f
+                explosions += MutableExplosion(impactX, impactY, radius = blastRadius, duration = 0.55f, isEmp = true)
+                enemies.filter { it.alive && hypot(it.x - impactX, it.y - impactY) <= blastRadius }
+                    .forEach { enemy ->
+                        if (enemy.shield > 0f) {
+                            enemy.shield = (enemy.shield - baseDmg * 1.6f).coerceAtLeast(0f)
                         }
-                    runtime.supportScore += 12f
-                }
+                        enemy.slowTimer = 3.5f
+                        applyDamageToEnemy(enemy, baseDmg * 0.9f, armorPen = 0.35f, sourceSquad = runtime, isCrit = isUltimate)
+                    }
+                // EMP disables Energy Barriers & stuns Emplacements
+                obstacles.filter { it.activeThreat && hypot(it.x - impactX, it.y - impactY) <= blastRadius + 0.22f }
+                    .forEach { obs ->
+                        if (obs.kind == ObstacleKind.ENERGY_BARRIER) {
+                            obs.isDisabled = true
+                            obs.hp = 0f
+                            floatingTexts += MutableFloatingText("EMP DISABLED!", obs.x, obs.y + 0.05f, isCrit = true)
+                        } else {
+                            applyDamageToObstacle(obs, baseDmg * 1.3f, UnitRole.ARF_RECON, runtime)
+                        }
+                    }
+                runtime.supportScore += 12f
             }
             AbilityEffectKind.AEGIS_SHIELD -> {
                 val healAmt = baseDmg * 0.65f
@@ -460,14 +668,26 @@ class CombatEngine(
                         applyDamageToEnemy(target, baseDmg * 1.25f, armorPen = 0.75f, sourceSquad = runtime, isCrit = true)
                         slashes += MutableSlash(target.x, target.y, radius = 0.14f, duration = 0.3f, isJedi = false, isGunship = false)
                     }
+                } else {
+                    val obs = obstacles.firstOrNull { it.activeThreat }
+                    if (obs != null) {
+                        applyDamageToObstacle(obs, baseDmg * 1.6f, runtime.spec.template.role, runtime)
+                        slashes += MutableSlash(obs.x, obs.y, radius = 0.14f, duration = 0.3f, isJedi = false, isGunship = false)
+                    }
                 }
             }
             AbilityEffectKind.MISSILE_SALVO -> {
                 val salvoCount = if (isUltimate) 4 else 2
                 val aliveTargets = enemies.filter { it.alive }.sortedByDescending { it.type.threatScore }
+                val activeObs = obstacles.filter { it.activeThreat && it.y in anchor.y..0.98f }
                 repeat(salvoCount) { idx ->
-                    val target = aliveTargets.getOrNull(idx % aliveTargets.size.coerceAtLeast(1)) ?: return@repeat
-                    fireProjectile(anchor, target, baseDmg * 0.85f, isMissile = true, isHeavy = true, spreadAngle = (idx - 1) * 0.05f)
+                    val target = aliveTargets.getOrNull(idx % aliveTargets.size.coerceAtLeast(1))
+                    if (target != null) {
+                        fireProjectile(anchor, target.x, target.y, baseDmg * 0.85f, isMissile = true, isHeavy = true, spreadAngle = (idx - 1) * 0.05f)
+                    } else {
+                        val obs = activeObs.getOrNull(idx % activeObs.size.coerceAtLeast(1)) ?: return@repeat
+                        fireProjectile(anchor, obs.x, obs.y, baseDmg * 0.85f, isMissile = true, isHeavy = true, spreadAngle = (idx - 1) * 0.05f)
+                    }
                 }
             }
             AbilityEffectKind.RECON_PING, AbilityEffectKind.ORBITAL_LOCK -> {
@@ -478,6 +698,15 @@ class CombatEngine(
                         applyDamageToEnemy(enemy, baseDmg * 1.15f, armorPen = 0.45f, sourceSquad = runtime, isCrit = true)
                     }
                 }
+                if (ability.effectKind == AbilityEffectKind.RECON_PING) {
+                    obstacles.filter { it.activeThreat && it.kind == ObstacleKind.ENERGY_BARRIER && it.y <= 0.95f }
+                        .take(1)
+                        .forEach { barrier ->
+                            barrier.isDisabled = true
+                            barrier.hp = 0f
+                            floatingTexts += MutableFloatingText("BARRIER HACKED!", barrier.x, barrier.y + 0.05f, isCrit = true)
+                        }
+                }
                 commandReserve = (commandReserve + if (isUltimate) 24f else 14f).coerceAtMost(maxCommandReserve)
                 runtime.supportScore += 18f
             }
@@ -487,11 +716,16 @@ class CombatEngine(
                 floatingTexts += MutableFloatingText("FLANK SURGE", anchor.x, anchor.y + 0.05f, isCrit = true)
             }
             AbilityEffectKind.SABER_WAVE -> {
+                val radius = if (isUltimate) 0.55f else 0.40f
                 slashes += MutableSlash(anchor.x, anchor.y + 0.16f, radius = if (isUltimate) 0.45f else 0.30f, duration = 0.45f, isJedi = true, isGunship = false)
-                enemies.filter { it.alive && hypot(it.x - anchor.x, it.y - anchor.y) < (if (isUltimate) 0.55f else 0.40f) }
+                enemies.filter { it.alive && hypot(it.x - anchor.x, it.y - anchor.y) < radius }
                     .forEach { enemy ->
                         enemy.y = (enemy.y + 0.12f).coerceAtMost(0.92f)
                         applyDamageToEnemy(enemy, baseDmg, armorPen = 0.55f, sourceSquad = runtime, isCrit = isUltimate)
+                    }
+                obstacles.filter { it.activeThreat && hypot(it.x - anchor.x, it.y - anchor.y) < radius + 0.12f }
+                    .forEach { obs ->
+                        applyDamageToObstacle(obs, baseDmg * 1.4f, runtime.spec.template.role, runtime)
                     }
             }
             AbilityEffectKind.COMMAND_RALLY -> {
@@ -519,6 +753,39 @@ class CombatEngine(
             if (alertTimer <= 0f) tacticalAlert = null
         }
 
+        // Update active battlefield reward buff timers
+        val buffIter = activeBuffTimers.entries.iterator()
+        while (buffIter.hasNext()) {
+            val entry = buffIter.next()
+            val next = entry.value - dt
+            if (next <= 0f) {
+                buffIter.remove()
+            } else {
+                entry.setValue(next)
+            }
+        }
+
+        // Continuous forward advance speed calculation
+        val advanceCount = squadRuntimes.count { it.order == TacticalOrder.ADVANCE || it.order == TacticalOrder.FLANK }
+        val holdCount = squadRuntimes.count { it.order == TacticalOrder.HOLD }
+        val anyFlankSurge = squadRuntimes.any { it.flankBuffSec > 0f }
+        val speedBase = when {
+            holdCount > squadRuntimes.size / 2 -> 0.16f
+            advanceCount >= (squadRuntimes.size + 1) / 2 -> 0.27f
+            else -> 0.24f
+        }
+        val surgeBonus = if (anyFlankSurge) 0.04f else 0f
+        val impactDamp = if (collisionPauseTimer > 0f) 0.55f else 1f
+        if (collisionPauseTimer > 0f) collisionPauseTimer = (collisionPauseTimer - dt).coerceAtLeast(0f)
+        currentAdvanceSpeed = (speedBase + surgeBonus) * impactDamp
+        scrollDistance += currentAdvanceSpeed * dt
+
+        // Spawn periodic tactical route choices with obstacles & rewards along the corridor
+        while (scrollDistance >= nextSegmentSpawnDist) {
+            spawnTacticalSegment()
+            nextSegmentSpawnDist += 1.65f
+        }
+
         // Camera & formation smoothing
         val prevX = currentFormationOffsetX
         currentFormationOffsetX += (targetFormationOffsetX - currentFormationOffsetX) * (dt * 7.5f).coerceAtMost(1f)
@@ -538,17 +805,27 @@ class CombatEngine(
         val reconBonus = squadRuntimes.count {
             it.spec.template.role == UnitRole.ARF_RECON && friendlies.any { f -> f.alive && f.squadRuntime == it }
         } * 0.9f
-        commandReserve = (commandReserve + (5.2f + leadershipReserveRegenBonus + reconBonus) * dt).coerceAtMost(maxCommandReserve)
+        val cmdBoostRegen = if (hasActiveBuff(RewardKind.COMMAND_RESERVE_BOOST)) 6.0f else 0f
+        commandReserve = (commandReserve + (5.2f + leadershipReserveRegenBonus + reconBonus + cmdBoostRegen) * dt).coerceAtMost(maxCommandReserve)
 
+        val cooldownRecoveryRate = if (hasActiveBuff(RewardKind.ABILITY_CHARGE)) 2.2f else 1f
         squadRuntimes.forEach { runtime ->
-            if (runtime.activeCooldown > 0f) runtime.activeCooldown = (runtime.activeCooldown - dt).coerceAtLeast(0f)
+            if (runtime.activeCooldown > 0f) runtime.activeCooldown = (runtime.activeCooldown - dt * cooldownRecoveryRate).coerceAtLeast(0f)
             if (runtime.flankBuffSec > 0f) runtime.flankBuffSec = (runtime.flankBuffSec - dt).coerceAtLeast(0f)
         }
 
-        // Spawn scheduled waves
+        // Spawn scheduled enemy waves
         while (nextWaveIdx < mission.waves.size && elapsedSec >= mission.waves[nextWaveIdx].triggerTimeSec) {
-            spawnEnemyGroup(mission.waves[nextWaveIdx].units, initial = false)
-            setAlert("INCOMING ENEMY WAVE ${nextWaveIdx + 1}!")
+            val waveUnits = mission.waves[nextWaveIdx].units
+            spawnEnemyGroup(waveUnits, initial = false)
+            val hasBoss = waveUnits.containsKey(EnemyUnitType.SPIDER_WALKER_BOSS)
+            val hasTank = waveUnits.containsKey(EnemyUnitType.AAT_TANK)
+            val alertText = when {
+                hasBoss -> "BOSS DETECTED: OG-9 SIEGE SPIDER!"
+                hasTank -> "ARMOR ALERT: AAT ASSAULT TANK INBOUND!"
+                else -> "INCOMING ENEMY WAVE ${nextWaveIdx + 1}!"
+            }
+            setAlert(alertText)
             nextWaveIdx++
         }
 
@@ -558,6 +835,9 @@ class CombatEngine(
             tacticEvalTimer = 2.5f
             evaluateEnemyAi()
         }
+
+        // Update Tactical Corridor Elements (Route segments, Obstacles, Rewards)
+        updateCorridorElements(dt)
 
         // Update Friendlies
         updateFriendlies(dt, velX)
@@ -581,8 +861,133 @@ class CombatEngine(
         return buildSnapshot()
     }
 
+    private fun hasActiveBuff(kind: RewardKind): Boolean = (activeBuffTimers[kind] ?: 0f) > 0f
+
+    private fun updateCorridorElements(dt: Float) {
+        val aliveFriendlies = friendlies.filter { it.alive }
+
+        // Scroll route guides downward
+        routeSegments.removeAll { seg ->
+            seg.yStart -= currentAdvanceSpeed * dt
+            seg.yEnd -= currentAdvanceSpeed * dt
+            seg.yEnd < -0.15f
+        }
+
+        // Scroll and check rewards (NO troop multiplication — pure force buffs & resource charges)
+        val rewardIter = rewards.iterator()
+        while (rewardIter.hasNext()) {
+            val rew = rewardIter.next()
+            rew.y -= currentAdvanceSpeed * dt
+            rew.pulsePhase += dt * 5f
+            if (rew.y < -0.12f) {
+                rewardIter.remove()
+                continue
+            }
+            val collector = aliveFriendlies.firstOrNull { hypot(it.x - rew.x, it.y - rew.y) < 0.145f }
+            if (collector != null) {
+                collectReward(rew, collector)
+                rewardIter.remove()
+            }
+        }
+
+        // Scroll obstacles, fire Elevated Emplacements, and check formation collisions
+        obstacles.removeAll { obs ->
+            obs.y -= currentAdvanceSpeed * dt
+            if (obs.wrongUnitWarningTimer > 0f) obs.wrongUnitWarningTimer = (obs.wrongUnitWarningTimer - dt).coerceAtLeast(0f)
+            if (obs.hintCooldown > 0f) obs.hintCooldown = (obs.hintCooldown - dt).coerceAtLeast(0f)
+            if (obs.suppressTimer > 0f) obs.suppressTimer = (obs.suppressTimer - dt).coerceAtLeast(0f)
+            if (obs.flashTimer > 0f) obs.flashTimer = (obs.flashTimer - dt).coerceAtLeast(0f)
+
+            if (obs.activeThreat && obs.kind == ObstacleKind.ELEVATED_EMPLACEMENT && obs.y in 0.36f..0.96f && aliveFriendlies.isNotEmpty()) {
+                val fireRateMod = if (obs.suppressTimer > 0f) 0.45f else 1f
+                obs.fireTimer -= dt * fireRateMod
+                if (obs.fireTimer <= 0f) {
+                    obs.fireTimer = 1.75f
+                    val target = aliveFriendlies.minByOrNull { hypot(it.x - obs.x, it.y - obs.y) }
+                    if (target != null) {
+                        val d = hypot(target.x - obs.x, target.y - obs.y).coerceAtLeast(0.01f)
+                        projectiles += MutableProjectile(
+                            x = obs.x,
+                            y = obs.y,
+                            vx = (target.x - obs.x) / d * 0.92f,
+                            vy = (target.y - obs.y) / d * 0.92f,
+                            damage = 14f + (mission.recommendedLevel - 1) * 1.2f,
+                            armorPen = 0.08f,
+                            isFriendly = false,
+                            isMissile = false,
+                            isHeavy = true,
+                            splashRadius = 0f,
+                            sourceSquad = null,
+                        )
+                    }
+                }
+            }
+
+            // Collision check with advancing troopers
+            if (obs.activeThreat) {
+                for (trooper in aliveFriendlies) {
+                    if (abs(trooper.x - obs.x) < obs.halfWidth + 0.03f &&
+                        abs(trooper.y - obs.y) < 0.052f &&
+                        trooper.collisionCooldown <= 0f
+                    ) {
+                        trooper.collisionCooldown = 0.78f
+                        collisionPauseTimer = 0.22f
+                        val dmg = obs.kind.collisionDamage * (1f + (mission.recommendedLevel - 1) * 0.07f)
+                        applyDamageToFriendly(trooper, dmg)
+                        obs.hp = (obs.hp - 26f).coerceAtLeast(0f)
+                        obs.flashTimer = 0.14f
+                        screenShake = maxOf(screenShake, 0.34f)
+                        floatingTexts += MutableFloatingText("COLLISION!", trooper.x, trooper.y + 0.05f, isCrit = true)
+                        if (obs.hp <= 0f) {
+                            explosions += MutableExplosion(obs.x, obs.y, radius = 0.16f, duration = 0.42f, isEmp = false)
+                            floatingTexts += MutableFloatingText("BREACHED!", obs.x, obs.y + 0.06f, isCrit = true)
+                            break
+                        }
+                    }
+                }
+            }
+
+            obs.y < -0.15f || (!obs.activeThreat && obs.y < 0.02f)
+        }
+    }
+
+    private fun collectReward(rew: MutableReward, collector: MutableTrooper) {
+        activeBuffTimers[rew.kind] = rew.kind.durationSec
+        collector.squadRuntime.supportScore += 8f
+
+        when (rew.kind) {
+            RewardKind.ABILITY_CHARGE -> {
+                squadRuntimes.forEach { rt ->
+                    rt.activeCooldown = (rt.activeCooldown - 2.5f).coerceAtLeast(0f)
+                    rt.ultimateCharge = (rt.ultimateCharge + 18f).coerceAtMost(100f)
+                }
+            }
+            RewardKind.COMMAND_RESERVE_BOOST -> {
+                commandReserve = (commandReserve + 18f).coerceAtMost(maxCommandReserve)
+            }
+            RewardKind.DEFENSIVE_BOOST -> {
+                friendlies.filter { it.alive }.forEach { ally ->
+                    ally.hp = (ally.hp + ally.maxHp * 0.12f).coerceAtMost(ally.maxHp)
+                    if (ally.maxShield > 0f) {
+                        ally.shield = (ally.shield + ally.maxShield * 0.25f).coerceAtMost(ally.maxShield)
+                    }
+                }
+            }
+            RewardKind.FIRE_RATE_BOOST, RewardKind.DAMAGE_BOOST -> Unit
+        }
+
+        floatingTexts += MutableFloatingText(
+            text = rew.kind.floatingLabel,
+            x = rew.x,
+            y = rew.y + 0.05f,
+            isCrit = true,
+            isFriendlyHeal = rew.kind == RewardKind.DEFENSIVE_BOOST,
+        )
+        setAlert("CACHE SECURED: ${rew.kind.shortLabel}")
+    }
+
     private fun evaluateEnemyAi() {
-        val cmdAlive = enemies.any { it.alive && it.type == EnemyUnitType.COMMANDER_TACTICAL }
+        val cmdAlive = enemies.any { it.alive && (it.type == EnemyUnitType.COMMANDER_TACTICAL || it.type == EnemyUnitType.SPIDER_WALKER_BOSS) }
         if (successionDisruptSec > 0f) {
             enemyTactic = EnemyTacticMode.SUCCESSION_DISRUPTED
             return
@@ -614,9 +1019,18 @@ class CombatEngine(
 
     private fun updateFriendlies(dt: Float, lateralVel: Float) {
         val movingSpeed = abs(lateralVel)
+        val hasFireRateBuff = hasActiveBuff(RewardKind.FIRE_RATE_BOOST)
+        val hasDamageBuff = hasActiveBuff(RewardKind.DAMAGE_BOOST)
+        val hasDefenseBuff = hasActiveBuff(RewardKind.DEFENSIVE_BOOST)
+        val hasAbilityBuff = hasActiveBuff(RewardKind.ABILITY_CHARGE)
+
+        val dmgBuffMult = if (hasDamageBuff) 1.30f else 1f
+        val ultGainMult = if (hasAbilityBuff) 1.50f else 1f
+
         friendlies.forEach { trooper ->
             if (!trooper.alive) return@forEach
             if (trooper.flashTimer > 0f) trooper.flashTimer = (trooper.flashTimer - dt).coerceAtLeast(0f)
+            if (trooper.collisionCooldown > 0f) trooper.collisionCooldown = (trooper.collisionCooldown - dt).coerceAtLeast(0f)
 
             val runtime = trooper.squadRuntime
             val orderYOffset = when (runtime.order) {
@@ -636,54 +1050,78 @@ class CombatEngine(
             trooper.x += dx * (dt * 6.0f).coerceAtMost(1f)
             trooper.y += dy * (dt * 4.5f).coerceAtMost(1f)
 
-            if (movingSpeed > 0.05f || hypot(dx, dy) > 0.01f) {
-                trooper.stridePhase += dt * 11f
-            }
+            // Continuous advancing march stride animation
+            trooper.stridePhase += dt * (9.5f + movingSpeed * 3f)
 
-            // Passive shield regeneration for shielded units (Commandos / Jedi)
+            // Passive shield regeneration for shielded units (boosted by DEFENSIVE_BOOST)
             if (trooper.maxShield > 0f && trooper.shield < trooper.maxShield) {
-                trooper.shield = (trooper.shield + dt * 4.5f).coerceAtMost(trooper.maxShield)
+                val shieldRegen = 4.5f + (if (hasDefenseBuff) 4.0f else 0f)
+                trooper.shield = (trooper.shield + dt * shieldRegen).coerceAtMost(trooper.maxShield)
             }
 
-            // Combat engagement
+            // Combat engagement (prioritizes blocking obstacles in lane for specialists or close threats)
             trooper.attackTimer -= dt
-            val target = findTargetFor(trooper)
-            if (target != null) {
-                trooper.facingAngle = atan2(target.y - trooper.y, target.x - trooper.x)
-                val dist = hypot(target.x - trooper.x, target.y - trooper.y)
-                val effectiveRange = runtime.spec.template.attackRange + if (runtime.order == TacticalOrder.HOLD) 0.06f else 0f
-                if (trooper.attackTimer <= 0f && dist <= effectiveRange + 0.25f) {
-                    val fireRateMult = (if (precisionVolleySec > 0f) 1.45f else 1f) *
-                        (if (runtime.flankBuffSec > 0f) 1.25f else 1f) *
-                        (if (runtime.order == TacticalOrder.ADVANCE) 1.12f else 1f)
-                    trooper.attackTimer = (runtime.spec.template.attackIntervalSec / fireRateMult).coerceAtLeast(0.25f)
+            val enemyTarget = findTargetFor(trooper)
+            val obsTarget = findObstacleTargetFor(trooper)
+            val activeObs = obsTarget?.takeIf {
+                enemyTarget == null ||
+                    it.y <= 0.62f ||
+                    obstacleDamageMultiplier(runtime.spec.template.role, it.kind) >= 1.5f
+            }
 
-                    if (runtime.spec.template.isMeleeCapable && dist < 0.34f) {
-                        // Jedi melee saber strike
-                        slashes += MutableSlash(
-                            x = (trooper.x + target.x) * 0.5f,
-                            y = (trooper.y + target.y) * 0.5f,
-                            radius = 0.14f,
-                            duration = 0.26f,
-                            isJedi = true,
-                            isGunship = false,
-                        )
-                        val dmg = runtime.spec.stats.attackDamage * leadershipDamageMult
-                        applyDamageToEnemy(target, dmg, runtime.spec.stats.armorPenetration, runtime, isCrit = rng.nextFloat() < runtime.spec.stats.critChance)
-                    } else {
-                        val isMissile = runtime.spec.template.role == UnitRole.ANTI_ARMOR
-                        val isHeavy = runtime.spec.template.role == UnitRole.HEAVY || runtime.spec.template.role == UnitRole.ARC_TROOPER
-                        val dmg = runtime.spec.stats.attackDamage * leadershipDamageMult *
-                            (if (runtime.order == TacticalOrder.FLANK && abs(target.x - trooper.x) > 0.12f) 1.18f else 1f)
-                        fireProjectile(trooper, target, dmg, isMissile = isMissile, isHeavy = isHeavy)
+            val targetXPos: Float
+            val targetYPos: Float
+            if (activeObs != null) {
+                targetXPos = activeObs.x
+                targetYPos = activeObs.y
+            } else if (enemyTarget != null) {
+                targetXPos = enemyTarget.x
+                targetYPos = enemyTarget.y
+            } else {
+                return@forEach
+            }
+
+            trooper.facingAngle = atan2(targetYPos - trooper.y, targetXPos - trooper.x)
+            val dist = hypot(targetXPos - trooper.x, targetYPos - trooper.y)
+            val effectiveRange = runtime.spec.template.attackRange + if (runtime.order == TacticalOrder.HOLD) 0.06f else 0f
+
+            if (trooper.attackTimer <= 0f && dist <= effectiveRange + 0.25f) {
+                val fireRateMult = (if (precisionVolleySec > 0f) 1.45f else 1f) *
+                    (if (runtime.flankBuffSec > 0f) 1.25f else 1f) *
+                    (if (runtime.order == TacticalOrder.ADVANCE) 1.12f else 1f) *
+                    (if (hasFireRateBuff) 1.38f else 1f)
+                trooper.attackTimer = (runtime.spec.template.attackIntervalSec / fireRateMult).coerceAtLeast(0.20f)
+
+                if (runtime.spec.template.isMeleeCapable && dist < 0.34f) {
+                    slashes += MutableSlash(
+                        x = (trooper.x + targetXPos) * 0.5f,
+                        y = (trooper.y + targetYPos) * 0.5f,
+                        radius = 0.14f,
+                        duration = 0.26f,
+                        isJedi = true,
+                        isGunship = false,
+                    )
+                    val dmg = runtime.spec.stats.attackDamage * leadershipDamageMult * dmgBuffMult
+                    if (activeObs != null) {
+                        applyDamageToObstacle(activeObs, dmg, runtime.spec.template.role, runtime)
+                    } else if (enemyTarget != null) {
+                        applyDamageToEnemy(enemyTarget, dmg, runtime.spec.stats.armorPenetration, runtime, isCrit = rng.nextFloat() < runtime.spec.stats.critChance)
                     }
-                    // Role-based Ult charge generation
-                    val roleCharge = when (runtime.spec.template.role) {
-                        UnitRole.ARF_RECON, UnitRole.CLONE_COMMANDER, UnitRole.JEDI_GENERAL -> 5.5f
-                        else -> 4.2f
-                    }
-                    runtime.ultimateCharge = (runtime.ultimateCharge + roleCharge).coerceAtMost(100f)
+                } else {
+                    val isMissile = runtime.spec.template.role == UnitRole.ANTI_ARMOR
+                    val isHeavy = runtime.spec.template.role == UnitRole.HEAVY ||
+                        runtime.spec.template.role == UnitRole.ARC_TROOPER ||
+                        runtime.spec.template.role == UnitRole.SHOCK_TROOPER
+                    val dmg = runtime.spec.stats.attackDamage * leadershipDamageMult * dmgBuffMult *
+                        (if (runtime.order == TacticalOrder.FLANK && abs(targetXPos - trooper.x) > 0.12f) 1.18f else 1f)
+                    fireProjectile(trooper, targetXPos, targetYPos, dmg, isMissile = isMissile, isHeavy = isHeavy)
                 }
+
+                val roleCharge = when (runtime.spec.template.role) {
+                    UnitRole.ARF_RECON, UnitRole.CLONE_COMMANDER, UnitRole.JEDI_GENERAL -> 5.5f
+                    else -> 4.2f
+                } * ultGainMult
+                runtime.ultimateCharge = (runtime.ultimateCharge + roleCharge).coerceAtMost(100f)
             }
         }
     }
@@ -703,20 +1141,22 @@ class CombatEngine(
 
             val moveMult = if (enemy.slowTimer > 0f) 0.45f else 1f
 
-            // Adaptive AI positioning by tactic
             val desiredX = when (enemyTactic) {
                 EnemyTacticMode.FLANK_PINCER -> {
-                    // Exploit the exposed side opposite to player's offset
                     val openFlank = if (formationCenterX > 0f) -0.58f else 0.58f
                     if (enemy.type == EnemyUnitType.BX_COMMANDO || enemy.flankSide * openFlank > 0f) openFlank else enemy.x
                 }
                 EnemyTacticMode.FORTIFIED_PHALANX -> {
-                    if (enemy.type == EnemyUnitType.COMMANDER_TACTICAL) formationCenterX * 0.5f else enemy.x
+                    if (enemy.type == EnemyUnitType.COMMANDER_TACTICAL || enemy.type == EnemyUnitType.SPIDER_WALKER_BOSS) {
+                        formationCenterX * 0.5f
+                    } else enemy.x
                 }
                 else -> enemy.x
             }
             val desiredY = when {
+                enemy.type == EnemyUnitType.SPIDER_WALKER_BOSS -> 0.74f
                 enemy.type == EnemyUnitType.COMMANDER_TACTICAL -> 0.72f
+                enemy.type == EnemyUnitType.AAT_TANK -> 0.66f
                 enemyTactic == EnemyTacticMode.PRESS_ADVANTAGE -> 0.44f
                 enemyTactic == EnemyTacticMode.FORTIFIED_PHALANX && enemy.type == EnemyUnitType.DROIDEKA -> 0.58f
                 else -> 0.52f
@@ -732,8 +1172,9 @@ class CombatEngine(
                 enemy.stridePhase += dt * 8f
             }
 
-            // Shield recharge for Droideka
-            if (enemy.type == EnemyUnitType.DROIDEKA && enemy.shield > 0f && enemy.shield < enemy.maxShield) {
+            if ((enemy.type == EnemyUnitType.DROIDEKA || enemy.type == EnemyUnitType.SPIDER_WALKER_BOSS) &&
+                enemy.shield > 0f && enemy.shield < enemy.maxShield
+            ) {
                 enemy.shield = (enemy.shield + dt * 3.0f).coerceAtMost(enemy.maxShield)
             }
 
@@ -746,16 +1187,20 @@ class CombatEngine(
                 enemy.attackTimer = enemy.attackInterval
                 val vx = (nearestFriendly.x - enemy.x) / dist.coerceAtLeast(0.01f) * 0.95f
                 val vy = (nearestFriendly.y - enemy.y) / dist.coerceAtLeast(0.01f) * 0.95f
+                val heavyEnemyBolt = enemy.type == EnemyUnitType.B2_SUPER ||
+                    enemy.type == EnemyUnitType.DROIDEKA ||
+                    enemy.type == EnemyUnitType.AAT_TANK ||
+                    enemy.type == EnemyUnitType.SPIDER_WALKER_BOSS
                 projectiles += MutableProjectile(
                     x = enemy.x,
                     y = enemy.y,
                     vx = vx,
                     vy = vy,
                     damage = enemy.damage,
-                    armorPen = 0.05f,
+                    armorPen = if (enemy.type == EnemyUnitType.AAT_TANK || enemy.type == EnemyUnitType.SPIDER_WALKER_BOSS) 0.15f else 0.05f,
                     isFriendly = false,
                     isMissile = false,
-                    isHeavy = enemy.type == EnemyUnitType.B2_SUPER || enemy.type == EnemyUnitType.DROIDEKA,
+                    isHeavy = heavyEnemyBolt,
                     splashRadius = 0f,
                     sourceSquad = null,
                 )
@@ -777,15 +1222,59 @@ class CombatEngine(
         }
     }
 
+    private fun findObstacleTargetFor(trooper: MutableTrooper): MutableObstacle? {
+        val active = obstacles.filter { it.activeThreat && it.y in (trooper.y + 0.02f)..0.96f }
+        if (active.isEmpty()) return null
+        val role = trooper.squadRuntime.spec.template.role
+        // Prefer obstacles blocking this trooper's lane or where this unit is a specialist
+        val blocking = active.filter { abs(it.x - trooper.x) <= it.halfWidth + 0.14f }
+        if (blocking.isNotEmpty()) {
+            return blocking.minByOrNull { it.y }
+        }
+        return active
+            .filter { obstacleDamageMultiplier(role, it.kind) >= 1.5f }
+            .minByOrNull { hypot(it.x - trooper.x, it.y - trooper.y) }
+    }
+
+    internal fun obstacleDamageMultiplier(role: UnitRole, kind: ObstacleKind): Float = when (kind) {
+        ObstacleKind.REINFORCED_BARRICADE -> when (role) {
+            UnitRole.HEAVY, UnitRole.SHOCK_TROOPER, UnitRole.ARC_TROOPER -> 2.45f
+            UnitRole.ANTI_ARMOR -> 1.60f
+            UnitRole.JEDI_GENERAL, UnitRole.CLONE_COMMANDER -> 1.35f
+            else -> 0.45f
+        }
+        ObstacleKind.ENERGY_BARRIER -> when (role) {
+            UnitRole.ARF_RECON, UnitRole.COMMANDO, UnitRole.SNIPER, UnitRole.JEDI_GENERAL -> 2.35f
+            UnitRole.ARC_TROOPER -> 1.35f
+            else -> 0.35f
+        }
+        ObstacleKind.ARMORED_BLOCKADE -> when (role) {
+            UnitRole.ANTI_ARMOR, UnitRole.COMMANDO, UnitRole.HEAVY -> 2.45f
+            UnitRole.JEDI_GENERAL, UnitRole.ARC_TROOPER -> 1.35f
+            else -> 0.38f
+        }
+        ObstacleKind.ELEVATED_EMPLACEMENT -> when (role) {
+            UnitRole.SNIPER, UnitRole.ANTI_ARMOR, UnitRole.ARF_RECON -> 2.40f
+            UnitRole.COMMANDO, UnitRole.CLONE_COMMANDER -> 1.30f
+            else -> 0.60f
+        }
+        ObstacleKind.DENSE_DEFENSIVE_NEST -> when (role) {
+            UnitRole.ARC_TROOPER, UnitRole.AIRBORNE, UnitRole.SHOCK_TROOPER, UnitRole.INFANTRY, UnitRole.JEDI_GENERAL -> 2.25f
+            UnitRole.HEAVY, UnitRole.CLONE_COMMANDER -> 1.45f
+            else -> 0.60f
+        }
+    }
+
     private fun fireProjectile(
         trooper: MutableTrooper,
-        target: MutableEnemy,
+        targetX: Float,
+        targetY: Float,
         damage: Float,
         isMissile: Boolean,
         isHeavy: Boolean,
         spreadAngle: Float = 0f,
     ) {
-        val baseAngle = atan2(target.y - trooper.y, target.x - trooper.x) + spreadAngle
+        val baseAngle = atan2(targetY - trooper.y, targetX - trooper.x) + spreadAngle
         val speed = trooper.squadRuntime.spec.template.projectileSpeed
         projectiles += MutableProjectile(
             x = trooper.x,
@@ -815,6 +1304,23 @@ class CombatEngine(
             }
 
             if (p.isFriendly) {
+                val obsHit = obstacles.firstOrNull {
+                    it.activeThreat &&
+                        it.y <= 0.96f &&
+                        abs(p.x - it.x) < it.halfWidth + 0.02f &&
+                        abs(p.y - it.y) < 0.045f
+                }
+                if (obsHit != null) {
+                    val src = p.sourceSquad
+                    val role = src?.spec?.template?.role ?: UnitRole.INFANTRY
+                    if (p.splashRadius > 0f) {
+                        explosions += MutableExplosion(obsHit.x, obsHit.y, p.splashRadius, duration = 0.42f, isEmp = false)
+                    }
+                    applyDamageToObstacle(obsHit, p.damage, role, src)
+                    iter.remove()
+                    continue
+                }
+
                 val hit = enemies.firstOrNull { it.alive && hypot(it.x - p.x, it.y - p.y) < 0.065f }
                 if (hit != null) {
                     val src = p.sourceSquad
@@ -840,6 +1346,56 @@ class CombatEngine(
                     applyDamageToFriendly(hit, p.damage)
                     iter.remove()
                 }
+            }
+        }
+    }
+
+    private fun applyDamageToObstacle(
+        obs: MutableObstacle,
+        rawDamage: Float,
+        attackerRole: UnitRole,
+        sourceSquad: MutableSquadRuntime?,
+    ) {
+        if (!obs.activeThreat) return
+        val mult = obstacleDamageMultiplier(attackerRole, obs.kind)
+        val finalDmg = rawDamage * mult
+        obs.hp = (obs.hp - finalDmg).coerceAtLeast(0f)
+        obs.flashTimer = 0.11f
+
+        if (mult >= 1.5f) {
+            if (obs.kind == ObstacleKind.DENSE_DEFENSIVE_NEST || obs.kind == ObstacleKind.ELEVATED_EMPLACEMENT) {
+                obs.suppressTimer = 2.0f
+            }
+            if (sourceSquad != null) {
+                sourceSquad.damageDealt += finalDmg
+                sourceSquad.supportScore += 1.5f
+            }
+        } else if (mult < 0.7f) {
+            obs.wrongUnitWarningTimer = 0.65f
+            if (obs.hintCooldown <= 0f) {
+                obs.hintCooldown = 1.4f
+                floatingTexts += MutableFloatingText(
+                    text = obs.kind.specialistHint,
+                    x = obs.x,
+                    y = obs.y + 0.06f,
+                    isCrit = true,
+                )
+            }
+        } else if (sourceSquad != null) {
+            sourceSquad.damageDealt += finalDmg
+        }
+
+        if (obs.hp <= 0f) {
+            explosions += MutableExplosion(obs.x, obs.y, radius = 0.18f, duration = 0.45f, isEmp = obs.kind == ObstacleKind.ENERGY_BARRIER)
+            floatingTexts += MutableFloatingText(
+                text = if (obs.kind == ObstacleKind.ENERGY_BARRIER) "DISABLED!" else "CLEARED!",
+                x = obs.x,
+                y = obs.y + 0.06f,
+                isCrit = true,
+            )
+            if (sourceSquad != null) {
+                sourceSquad.supportScore += 8f
+                sourceSquad.ultimateCharge = (sourceSquad.ultimateCharge + 8f).coerceAtMost(100f)
             }
         }
     }
@@ -888,6 +1444,11 @@ class CombatEngine(
             return
         }
         var dmg = rawDamage
+        if (hasActiveBuff(RewardKind.DEFENSIVE_BOOST)) {
+            val mitigated = dmg * 0.30f
+            dmg -= mitigated
+            trooper.squadRuntime.damageBlocked += mitigated
+        }
         if (defensiveWallSec > 0f) {
             val mitigated = dmg * 0.40f
             dmg -= mitigated
@@ -937,7 +1498,6 @@ class CombatEngine(
         val credits = if (victory) mission.rewardCredits + stars * 25 else (mission.rewardCredits * 0.35f).toInt()
         val salvage = if (victory) mission.rewardSalvage + stars * 8 else (mission.rewardSalvage * 0.30f).toInt()
 
-        // Hybrid XP Distribution: Shared participation + Individual role contribution
         val participationXp = if (victory) (mission.baseXpReward * 0.55f).toInt() else (mission.baseXpReward * 0.25f).toInt()
         val contributionPool = if (victory) (mission.baseXpReward * 0.45f) else (mission.baseXpReward * 0.15f)
         val scores = squadRuntimes.map { runtime ->
@@ -1039,7 +1599,7 @@ class CombatEngine(
                         squadUnitId = e.id,
                         isFriendly = false,
                         isLeader = false,
-                        isEnemyCommander = e.type == EnemyUnitType.COMMANDER_TACTICAL,
+                        isEnemyCommander = e.type == EnemyUnitType.COMMANDER_TACTICAL || e.type == EnemyUnitType.SPIDER_WALKER_BOSS,
                         silhouette = SilhouetteStyle.PHASE1_INFANTRY,
                         enemyType = e.type,
                         role = null,
@@ -1056,10 +1616,21 @@ class CombatEngine(
             }
         }
 
+        val waveFrac = if (mission.waves.isEmpty()) 1f else nextWaveIdx.toFloat() / mission.waves.size
+        val distTarget = (mission.durationGoalSec * 0.16f).coerceAtLeast(6.5f)
+        val computedSectorProgress = if (phase == CombatPhase.VICTORY) {
+            1f
+        } else {
+            ((scrollDistance / distTarget) * 0.65f + waveFrac * 0.35f).coerceIn(0f, 0.99f)
+        }
+
         return CombatSnapshot(
             mission = mission,
             phase = phase,
             elapsedSec = elapsedSec,
+            scrollDistance = scrollDistance,
+            sectorProgress = computedSectorProgress,
+            advanceSpeed = currentAdvanceSpeed,
             formationOffsetX = currentFormationOffsetX,
             cameraSwayX = cameraSwayX,
             screenShake = screenShake,
@@ -1069,7 +1640,9 @@ class CombatEngine(
             selectedSquadId = selectedSquadId,
             enemyTactic = enemyTactic,
             enemyCommanderPersonality = commanderDef.personality,
-            enemyCommanderAlive = enemies.any { it.alive && it.type == EnemyUnitType.COMMANDER_TACTICAL },
+            enemyCommanderAlive = enemies.any {
+                it.alive && (it.type == EnemyUnitType.COMMANDER_TACTICAL || it.type == EnemyUnitType.SPIDER_WALKER_BOSS)
+            },
             wavesSpawned = nextWaveIdx,
             totalWaves = mission.waves.size,
             friendlyAliveCount = friendlies.count { it.alive },
@@ -1078,8 +1651,39 @@ class CombatEngine(
             enemyTotalCount = enemies.size,
             defensiveWallActiveSec = defensiveWallSec,
             precisionVolleyActiveSec = precisionVolleySec,
+            activeBuffs = activeBuffTimers.entries
+                .sortedBy { it.key.ordinal }
+                .map { (kind, rem) -> ActiveBuffHudState(kind = kind, remainingSec = rem, durationSec = kind.durationSec) },
             squadHudStates = squadHuds,
             units = unitVisuals,
+            rewards = rewards.map { r ->
+                BattlefieldRewardVisual(r.id, r.kind, r.x, r.y, r.pulsePhase)
+            },
+            obstacles = obstacles.map { o ->
+                BattlefieldObstacleVisual(
+                    id = o.id,
+                    kind = o.kind,
+                    x = o.x,
+                    y = o.y,
+                    halfWidth = o.halfWidth,
+                    hpFraction = (o.hp / o.maxHp).coerceIn(0f, 1f),
+                    isDisabled = o.isDisabled,
+                    wrongUnitWarningTimer = o.wrongUnitWarningTimer,
+                    specialistHint = o.kind.specialistHint,
+                )
+            },
+            routeChoices = routeSegments.map { s ->
+                RouteSegmentVisual(
+                    yStart = s.yStart,
+                    yEnd = s.yEnd,
+                    leftType = s.leftType,
+                    centerType = s.centerType,
+                    rightType = s.rightType,
+                    leftNote = s.leftNote,
+                    centerNote = s.centerNote,
+                    rightNote = s.rightNote,
+                )
+            },
             projectiles = projectiles.map {
                 CombatProjectileVisual(it.x, it.y, it.vx, it.vy, it.isFriendly, it.isMissile, it.isHeavy)
             },

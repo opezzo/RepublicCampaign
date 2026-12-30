@@ -2,23 +2,25 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// 2003 Tartakovsky Clone Wars-inspired stark tactical palette
-val ObsidianNight = Color(0xFF0B0E14)
-val CharcoalPanel = Color(0xFF131924)
-val GunmetalSurface = Color(0xFF1D2636)
-val SlateBorder = Color(0xFF2E3B52)
+// 1977 Star Wars Theatrical Poster Aesthetic Palette
+val PosterMidnightNavy = Color(0xFF10192A)
+val PosterCharcoalInk = Color(0xFF16181E)
+val PosterPanelNavy = Color(0xFF172338)
+val PosterSlateSurface = Color(0xFF213048)
+val PosterBorderInk = Color(0xFF3A4D6A)
 
-val RepublicCrimson = Color(0xFFD92B2B)
-val RepublicCrimsonDark = Color(0xFF8E1818)
-val ArcHighlight = Color(0xFFFF4D4D)
+val PosterAtmosphericBlue = Color(0xFF4F6D91)
+val PosterSteelBlue = Color(0xFF7393B8)
 
-val CloneArmorWhite = Color(0xFFF1F5F9)
-val CloneArmorMuted = Color(0xFF94A3B8)
+val PosterAgedCream = Color(0xFFEDE2C4)
+val PosterMutedCream = Color(0xFFB7AC90)
+val PosterCreamRule = Color(0xFF8C8067)
 
-val HoloCyan = Color(0xFF38BDF8)
-val HoloCyanDeep = Color(0xFF0284C7)
-val JediEmerald = Color(0xFF22C55E)
+val PosterBurntOrange = Color(0xFFD65F1E)
+val PosterVermilion = Color(0xFFC8321F)
+val PosterDeepCrimson = Color(0xFF7A1D14)
 
-val TacticalAmber = Color(0xFFF59E0B)
-val SeparatistBronze = Color(0xFFC28E5C)
-val SeparatistDanger = Color(0xFFEF4444)
+val PosterGoldHighlight = Color(0xFFDFAA42)
+val PosterSageHighlight = Color(0xFF6E9C77)
+val PosterSeparatistOchre = Color(0xFFB07845)
+val PosterSeparatistDanger = Color(0xFFD64527)

@@ -16,12 +16,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.GpsFixed
-import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -34,16 +31,21 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.data.CommanderIntelDoc
 import com.example.domain.CampaignCatalog
-import com.example.ui.theme.CharcoalPanel
-import com.example.ui.theme.CloneArmorMuted
-import com.example.ui.theme.CloneArmorWhite
-import com.example.ui.theme.GunmetalSurface
-import com.example.ui.theme.HoloCyan
-import com.example.ui.theme.JediEmerald
-import com.example.ui.theme.ObsidianNight
-import com.example.ui.theme.RepublicCrimson
-import com.example.ui.theme.SlateBorder
-import com.example.ui.theme.TacticalAmber
+import com.example.ui.components.IllustratedCommanderPortrait
+import com.example.ui.components.PosterPanelCard
+import com.example.ui.components.PosterSectionHeader
+import com.example.ui.theme.OswaldFamily
+import com.example.ui.theme.PosterAgedCream
+import com.example.ui.theme.PosterAtmosphericBlue
+import com.example.ui.theme.PosterBorderInk
+import com.example.ui.theme.PosterBurntOrange
+import com.example.ui.theme.PosterGoldHighlight
+import com.example.ui.theme.PosterMutedCream
+import com.example.ui.theme.PosterPanelNavy
+import com.example.ui.theme.PosterSageHighlight
+import com.example.ui.theme.PosterSlateSurface
+import com.example.ui.theme.PosterSteelBlue
+import com.example.ui.theme.PosterVermilion
 
 @Composable
 fun IntelHqScreen(
@@ -57,31 +59,21 @@ fun IntelHqScreen(
         modifier = modifier.fillMaxSize(),
     ) {
         item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = CharcoalPanel),
-                border = BorderStroke(1.5.dp, HoloCyan.copy(alpha = 0.7f)),
+            PosterPanelCard(
+                accentBorder = PosterSteelBlue,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Radar,
-                            contentDescription = "Republic Intelligence HQ",
-                            tint = HoloCyan,
-                            modifier = Modifier.size(22.dp),
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "REPUBLIC INTELLIGENCE HEADQUARTERS",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = CloneArmorWhite,
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(6.dp))
+                    PosterSectionHeader(
+                        title = "Republic Intelligence HQ",
+                        subtitle = "Sector branches monitor Separatist commander doctrine and recon freshness.",
+                        accentColor = PosterSteelBlue,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Regional branches track Separatist commander doctrine, counterintelligence threats, and recon freshness. Assign Recon to raise combat targeting accuracy in that theater.",
+                        text = "Assign Reconnaissance Teams to raise targeting accuracy and counter enemy maneuvers across each planetary theater.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = CloneArmorMuted,
+                        color = PosterMutedCream,
                     )
                 }
             }
@@ -95,54 +87,68 @@ fun IntelHqScreen(
             val confidence = intelDoc.intelConfidence.toInt()
             val freshness = intelDoc.intelFreshness.toInt()
 
-            Card(
-                colors = CardDefaults.cardColors(containerColor = CharcoalPanel),
-                border = BorderStroke(1.dp, if (intelDoc.captured) JediEmerald else SlateBorder),
+            PosterPanelCard(
+                containerColor = PosterPanelNavy,
+                accentBorder = if (intelDoc.captured) PosterSageHighlight else PosterVermilion.copy(alpha = 0.78f),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
+                        IllustratedCommanderPortrait(
+                            personality = commander.personality,
+                            captured = intelDoc.captured,
+                            modifier = Modifier.size(62.dp, 74.dp),
+                        )
+
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = commander.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = CloneArmorWhite,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = commander.name.uppercase(),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = PosterAgedCream,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Surface(
+                                    color = if (intelDoc.captured) PosterSageHighlight.copy(alpha = 0.22f) else PosterVermilion.copy(alpha = 0.24f),
+                                    border = BorderStroke(1.dp, if (intelDoc.captured) PosterSageHighlight else PosterVermilion),
+                                    shape = MaterialTheme.shapes.extraSmall,
+                                ) {
+                                    Text(
+                                        text = if (intelDoc.captured) "CAPTURED" else "AT LARGE",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (intelDoc.captured) PosterSageHighlight else PosterAgedCream,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
                             Text(
                                 text = "${commander.title} • ${commander.intelBranch}",
+                                fontFamily = OswaldFamily,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = TacticalAmber,
+                                color = PosterGoldHighlight,
                             )
-                        }
-                        Surface(
-                            color = if (intelDoc.captured) JediEmerald.copy(alpha = 0.2f) else RepublicCrimson.copy(alpha = 0.2f),
-                            border = BorderStroke(1.dp, if (intelDoc.captured) JediEmerald else RepublicCrimson),
-                            shape = MaterialTheme.shapes.extraSmall,
-                        ) {
+                            Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = if (intelDoc.captured) "CAPTURED" else "AT LARGE",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (intelDoc.captured) JediEmerald else CloneArmorWhite,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                text = "Doctrine: ${commander.personality.label} — ${commander.personality.description}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = PosterMutedCream,
                             )
                         }
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Doctrine: ${commander.personality.label} — ${commander.personality.description}",
+                        text = "COUNTERINTEL BRIEF: ${commander.counterIntelHint}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = CloneArmorMuted,
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Counterintel Brief: ${commander.counterIntelHint}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = HoloCyan,
+                        color = PosterSteelBlue,
                     )
 
                     Spacer(modifier = Modifier.height(10.dp))
@@ -151,22 +157,22 @@ fun IntelHqScreen(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("CONFIDENCE $confidence%", style = MaterialTheme.typography.labelSmall, color = CloneArmorMuted)
+                            Text("CONFIDENCE $confidence%", style = MaterialTheme.typography.labelSmall, color = PosterMutedCream)
                             Spacer(modifier = Modifier.height(3.dp))
                             LinearProgressIndicator(
                                 progress = { confidence / 100f },
-                                color = HoloCyan,
-                                trackColor = GunmetalSurface,
+                                color = PosterAtmosphericBlue,
+                                trackColor = PosterSlateSurface,
                                 modifier = Modifier.fillMaxWidth().height(5.dp),
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("FRESHNESS $freshness%", style = MaterialTheme.typography.labelSmall, color = CloneArmorMuted)
+                            Text("FRESHNESS $freshness%", style = MaterialTheme.typography.labelSmall, color = PosterMutedCream)
                             Spacer(modifier = Modifier.height(3.dp))
                             LinearProgressIndicator(
                                 progress = { freshness / 100f },
-                                color = JediEmerald,
-                                trackColor = GunmetalSurface,
+                                color = PosterGoldHighlight,
+                                trackColor = PosterSlateSurface,
                                 modifier = Modifier.fillMaxWidth().height(5.dp),
                             )
                         }
@@ -176,15 +182,17 @@ fun IntelHqScreen(
                     Text(
                         text = "Encounters: ${intelDoc.encounters} • Defeats: ${intelDoc.defeats} • Last Observed: ${intelDoc.lastTactic}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = CloneArmorMuted,
+                        color = PosterMutedCream,
                     )
 
                     Spacer(modifier = Modifier.height(10.dp))
                     Button(
                         onClick = { onToggleRecon(intelDoc) },
+                        shape = MaterialTheme.shapes.small,
+                        border = BorderStroke(1.dp, if (intelDoc.assignedRecon) PosterSageHighlight else PosterBorderInk),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (intelDoc.assignedRecon) JediEmerald else GunmetalSurface,
-                            contentColor = if (intelDoc.assignedRecon) ObsidianNight else CloneArmorWhite,
+                            containerColor = if (intelDoc.assignedRecon) PosterBurntOrange else PosterSlateSurface,
+                            contentColor = PosterAgedCream,
                         ),
                         modifier = Modifier
                             .fillMaxWidth()

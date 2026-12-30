@@ -16,13 +16,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Flight
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Upgrade
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -30,26 +27,28 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
-import com.example.R
+import com.example.domain.SilhouetteStyle
 import com.example.domain.UnitCatalog
 import com.example.domain.UnitCategory
 import com.example.domain.UnitTemplate
-import com.example.ui.theme.CharcoalPanel
-import com.example.ui.theme.CloneArmorMuted
-import com.example.ui.theme.CloneArmorWhite
-import com.example.ui.theme.GunmetalSurface
-import com.example.ui.theme.HoloCyan
-import com.example.ui.theme.JediEmerald
-import com.example.ui.theme.ObsidianNight
-import com.example.ui.theme.RepublicCrimson
-import com.example.ui.theme.SlateBorder
-import com.example.ui.theme.TacticalAmber
+import com.example.ui.components.IllustratedUnitPortrait
+import com.example.ui.components.PosterHeroMode
+import com.example.ui.components.PosterPanelCard
+import com.example.ui.components.PosterSectionHeader
+import com.example.ui.components.TheatricalHeroPoster
+import com.example.ui.theme.OswaldFamily
+import com.example.ui.theme.PosterAgedCream
+import com.example.ui.theme.PosterBorderInk
+import com.example.ui.theme.PosterBurntOrange
+import com.example.ui.theme.PosterGoldHighlight
+import com.example.ui.theme.PosterMutedCream
+import com.example.ui.theme.PosterPanelNavy
+import com.example.ui.theme.PosterSageHighlight
+import com.example.ui.theme.PosterSlateSurface
+import com.example.ui.theme.PosterSteelBlue
+import com.example.ui.theme.PosterVermilion
 
 @Composable
 fun ArmoryFleetScreen(
@@ -63,71 +62,58 @@ fun ArmoryFleetScreen(
     val orbitalRank = hubState.profile.orbitalWingRank.toInt()
     val orbitalCost = 150 + orbitalRank * 80
 
-    val previewPainter = if (LocalInspectionMode.current) {
-        painterResource(R.drawable.img_fleet_orbital_1798594918221)
-    } else null
-
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = modifier.fillMaxSize(),
     ) {
         item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = CharcoalPanel),
-                border = BorderStroke(1.5.dp, HoloCyan.copy(alpha = 0.7f)),
+            PosterPanelCard(
+                accentBorder = PosterBurntOrange,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Column {
-                    AsyncImage(
-                        model = R.drawable.img_fleet_orbital_1798594918221,
-                        contentDescription = "Republic Fleet Orbital Wing",
-                        placeholder = previewPainter,
-                        error = previewPainter,
-                        contentScale = ContentScale.Crop,
+                TheatricalHeroPoster(
+                    mode = PosterHeroMode.ORBITAL_FLEET,
+                    title = "ORBITAL FLEET ARMORY",
+                    billingLine = "VENATOR & LAAT/i SUPPORT WING",
+                    yearTag = "REPUBLIC REQUISITION",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 10f),
+                )
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(
+                        text = "REPUBLIC ORBITAL FLEET WING",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = PosterAgedCream,
+                    )
+                    Text(
+                        text = "LAAT/i Strafing Support Rank $orbitalRank/10 • Direct ground strike damage +${orbitalRank * 18}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PosterGoldHighlight,
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Button(
+                        onClick = onUpgradeOrbitalWing,
+                        enabled = orbitalRank < 10 && hubState.profile.credits >= orbitalCost,
+                        shape = MaterialTheme.shapes.small,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = PosterBurntOrange,
+                            contentColor = PosterAgedCream,
+                            disabledContainerColor = PosterSlateSurface,
+                            disabledContentColor = PosterMutedCream,
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .aspectRatio(16f / 9f),
-                    )
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "REPUBLIC ORBITAL FLEET WING",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = CloneArmorWhite,
-                                )
-                                Text(
-                                    text = "LAAT/i Strafing Support Rank $orbitalRank/10 • Direct ground strike damage +${orbitalRank * 18}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = HoloCyan,
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Button(
-                            onClick = onUpgradeOrbitalWing,
-                            enabled = orbitalRank < 10 && hubState.profile.credits >= orbitalCost,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = HoloCyan,
-                                contentColor = ObsidianNight,
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("upgrade_orbital_wing_button"),
-                        ) {
-                            Icon(Icons.Default.Upgrade, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (orbitalRank >= 10) "ORBITAL WING AT MAX RANK" else "UPGRADE ORBITAL SUPPORT ($orbitalCost Credits)",
-                                style = MaterialTheme.typography.labelMedium,
-                            )
-                        }
+                            .height(48.dp)
+                            .testTag("upgrade_orbital_wing_button"),
+                    ) {
+                        Icon(Icons.Default.Upgrade, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (orbitalRank >= 10) "ORBITAL WING AT MAX RANK" else "UPGRADE ORBITAL SUPPORT ($orbitalCost Credits)",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
                     }
                 }
             }
@@ -135,69 +121,81 @@ fun ArmoryFleetScreen(
 
         if (hubState.ships.isNotEmpty()) {
             item {
-                Text(
-                    text = "COMMISSIONED FLEET UNITS (SHARED ATTRIBUTE ARCHITECTURE)",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = TacticalAmber,
+                PosterSectionHeader(
+                    title = "Commissioned Fleet Units",
+                    subtitle = "Shared four-attribute architecture across orbital assets.",
+                    accentColor = PosterGoldHighlight,
                 )
             }
             items(hubState.ships, key = { it.doc.id }) { ship ->
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = CharcoalPanel),
-                    border = BorderStroke(1.dp, SlateBorder),
+                PosterPanelCard(
+                    containerColor = PosterPanelNavy,
+                    accentBorder = PosterSteelBlue,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Flight, contentDescription = null, tint = HoloCyan, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                    ) {
+                        IllustratedUnitPortrait(
+                            silhouette = SilhouetteStyle.FLEET_SHIP,
+                            isLeader = false,
+                            accentColor = PosterSteelBlue,
+                            modifier = Modifier.size(54.dp, 60.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
                                 Text(
-                                    text = "${ship.template.name} (${ship.template.role.displayName})",
+                                    text = "${ship.template.name.uppercase()} (${ship.template.role.displayName})",
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = CloneArmorWhite,
+                                    color = PosterAgedCream,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = "Lv.${ship.doc.level}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = PosterSageHighlight,
                                 )
                             }
+                            Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Lv.${ship.doc.level}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = JediEmerald,
+                                text = "WIS ${ship.stats.totalAttributes.wisdom} • CON ${ship.stats.totalAttributes.constitution} • STR ${ship.stats.totalAttributes.strength} • CHA ${ship.stats.totalAttributes.charisma}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = PosterMutedCream,
                             )
                         }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "WIS ${ship.stats.totalAttributes.wisdom} • CON ${ship.stats.totalAttributes.constitution} • STR ${ship.stats.totalAttributes.strength} • CHA ${ship.stats.totalAttributes.charisma}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = CloneArmorMuted,
-                        )
                     }
                 }
             }
         }
 
         item {
-            Text(
-                text = "REPUBLIC REQUISITION ARMORY (100% EARNABLE — ZERO MICROTRANSACTIONS)",
-                style = MaterialTheme.typography.labelMedium,
-                color = CloneArmorWhite,
+            PosterSectionHeader(
+                title = "Republic Requisition Armory",
+                subtitle = "100% earnable in campaign operations • Zero microtransactions.",
+                accentColor = PosterVermilion,
             )
         }
 
         if (recruitableUnits.isEmpty()) {
             item {
                 Surface(
-                    color = GunmetalSurface,
+                    color = PosterSlateSurface,
+                    border = BorderStroke(1.dp, PosterSageHighlight),
                     shape = MaterialTheme.shapes.small,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
                         text = "All Republic squads, leaders, and fleet wings have been commissioned!",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = JediEmerald,
+                        color = PosterSageHighlight,
                         modifier = Modifier.padding(14.dp),
                     )
                 }
@@ -205,50 +203,67 @@ fun ArmoryFleetScreen(
         } else {
             items(recruitableUnits, key = { it.id }) { template ->
                 val canAfford = hubState.profile.credits >= template.recruitCostCredits
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = CharcoalPanel),
-                    border = BorderStroke(1.dp, SlateBorder),
+                val isLeader = template.category == UnitCategory.LEADER
+                val portraitAccent = when (template.silhouette) {
+                    SilhouetteStyle.ARC_TROOPER, SilhouetteStyle.CLONE_COMMANDER, SilhouetteStyle.SHOCK_TROOPER -> PosterVermilion
+                    SilhouetteStyle.COMMANDO, SilhouetteStyle.SNIPER, SilhouetteStyle.ARF_RECON, SilhouetteStyle.FLEET_SHIP -> PosterSteelBlue
+                    SilhouetteStyle.ANTI_ARMOR, SilhouetteStyle.AIRBORNE -> PosterGoldHighlight
+                    SilhouetteStyle.JEDI_GENERAL -> PosterSageHighlight
+                    else -> PosterBurntOrange
+                }
+
+                PosterPanelCard(
+                    containerColor = PosterPanelNavy,
+                    accentBorder = if (canAfford) portraitAccent else PosterBorderInk,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
+                            IllustratedUnitPortrait(
+                                silhouette = template.silhouette,
+                                isLeader = isLeader,
+                                accentColor = portraitAccent,
+                                modifier = Modifier.size(56.dp, 66.dp),
+                            )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "${template.name} • ${template.role.displayName}",
+                                    text = "${template.name.uppercase()} • ${template.role.displayName}",
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = CloneArmorWhite,
+                                    color = PosterAgedCream,
                                 )
                                 Text(
                                     text = "${template.category.name} • Squad Size x${template.squadSize}",
+                                    fontFamily = OswaldFamily,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = HoloCyan,
+                                    color = PosterSteelBlue,
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = template.loreSummary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = PosterMutedCream,
                                 )
                             }
                             Text(
                                 text = "${template.recruitCostCredits} Cr",
                                 style = MaterialTheme.typography.titleSmall,
-                                color = TacticalAmber,
+                                color = PosterGoldHighlight,
                             )
                         }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = template.loreSummary,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = CloneArmorMuted,
-                        )
                         Spacer(modifier = Modifier.height(10.dp))
                         Button(
                             onClick = { onRecruitUnit(template) },
                             enabled = canAfford,
+                            shape = MaterialTheme.shapes.small,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = RepublicCrimson,
-                                contentColor = CloneArmorWhite,
-                                disabledContainerColor = GunmetalSurface,
-                                disabledContentColor = CloneArmorMuted,
+                                containerColor = PosterVermilion,
+                                contentColor = PosterAgedCream,
+                                disabledContainerColor = PosterSlateSurface,
+                                disabledContentColor = PosterMutedCream,
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()

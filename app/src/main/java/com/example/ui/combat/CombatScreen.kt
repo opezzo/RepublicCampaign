@@ -3,7 +3,6 @@ package com.example.ui.combat
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,13 +10,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -28,23 +25,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.DoubleArrow
-import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.MilitaryTech
-import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Swipe
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -56,7 +46,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,21 +54,28 @@ import com.example.combat.CombatEngine
 import com.example.combat.CombatOutcomeSummary
 import com.example.combat.CombatPhase
 import com.example.combat.DeployedSquadSpec
+import com.example.combat.RewardKind
 import com.example.combat.SquadHudState
 import com.example.combat.StrategicCommand
 import com.example.combat.TacticalOrder
 import com.example.domain.MissionDef
-import com.example.ui.theme.CharcoalPanel
-import com.example.ui.theme.CloneArmorMuted
-import com.example.ui.theme.CloneArmorWhite
-import com.example.ui.theme.GunmetalSurface
-import com.example.ui.theme.HoloCyan
-import com.example.ui.theme.JediEmerald
-import com.example.ui.theme.ObsidianNight
-import com.example.ui.theme.RepublicCrimson
-import com.example.ui.theme.SeparatistDanger
-import com.example.ui.theme.SlateBorder
-import com.example.ui.theme.TacticalAmber
+import com.example.ui.components.CinematicChapterIntroOverlay
+import com.example.ui.components.PosterPanelCard
+import com.example.ui.theme.OswaldFamily
+import com.example.ui.theme.PosterAgedCream
+import com.example.ui.theme.PosterBorderInk
+import com.example.ui.theme.PosterBurntOrange
+import com.example.ui.theme.PosterCharcoalInk
+import com.example.ui.theme.PosterCreamRule
+import com.example.ui.theme.PosterGoldHighlight
+import com.example.ui.theme.PosterMidnightNavy
+import com.example.ui.theme.PosterMutedCream
+import com.example.ui.theme.PosterPanelNavy
+import com.example.ui.theme.PosterSageHighlight
+import com.example.ui.theme.PosterSeparatistDanger
+import com.example.ui.theme.PosterSlateSurface
+import com.example.ui.theme.PosterSteelBlue
+import com.example.ui.theme.PosterVermilion
 
 @Composable
 fun CombatScreen(
@@ -105,6 +101,7 @@ fun CombatScreen(
 
     var snapshot by remember(engine) { mutableStateOf(engine.buildSnapshot()) }
     var outcomeDispatched by remember(engine) { mutableStateOf(false) }
+    var showChapterIntro by remember(mission.id) { mutableStateOf(true) }
 
     LaunchedEffect(engine) {
         var lastNanos = withFrameNanos { it }
@@ -127,13 +124,13 @@ fun CombatScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianNight)
+            .background(PosterCharcoalInk)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top Tactical Telemetry Bar
+            // Top Theatrical Telemetry Bar
             Surface(
-                color = CharcoalPanel.copy(alpha = 0.94f),
-                border = BorderStroke(1.dp, SlateBorder),
+                color = PosterCharcoalInk.copy(alpha = 0.96f),
+                border = BorderStroke(1.dp, PosterCreamRule.copy(alpha = 0.55f)),
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
@@ -150,21 +147,22 @@ fun CombatScreen(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = "Retreat from battle",
-                                tint = CloneArmorWhite,
+                                tint = PosterAgedCream,
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = mission.title.uppercase(),
                                 style = MaterialTheme.typography.titleSmall,
-                                color = CloneArmorWhite,
+                                color = PosterAgedCream,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 text = "${mission.missionType.label} • AI: ${snapshot.enemyTactic.label}",
+                                fontFamily = OswaldFamily,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = TacticalAmber,
+                                color = PosterGoldHighlight,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -173,21 +171,44 @@ fun CombatScreen(
                             Text(
                                 text = "REP ${snapshot.friendlyAliveCount}/${snapshot.friendlyTotalCount}",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = HoloCyan,
+                                color = PosterSteelBlue,
                             )
                             Text(
                                 text = "CIS ${snapshot.enemyAliveCount} • W${snapshot.wavesSpawned}/${snapshot.totalWaves}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = SeparatistDanger,
+                                color = PosterSeparatistDanger,
                             )
                         }
+                    }
+
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "ADVANCE ${(snapshot.sectorProgress * 100).toInt()}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = PosterAgedCream,
+                            modifier = Modifier.testTag("combat_sector_progress_label"),
+                        )
+                        LinearProgressIndicator(
+                            progress = { snapshot.sectorProgress.coerceIn(0f, 1f) },
+                            color = PosterBurntOrange,
+                            trackColor = PosterSlateSurface,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(5.dp)
+                                .testTag("combat_sector_progress_bar"),
+                        )
                     }
 
                     snapshot.tacticalAlert?.let { alert ->
                         Spacer(modifier = Modifier.height(4.dp))
                         Surface(
-                            color = RepublicCrimson.copy(alpha = 0.22f),
-                            border = BorderStroke(1.dp, RepublicCrimson.copy(alpha = 0.65f)),
+                            color = PosterVermilion.copy(alpha = 0.24f),
+                            border = BorderStroke(1.dp, PosterVermilion.copy(alpha = 0.78f)),
                             shape = MaterialTheme.shapes.extraSmall,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -198,14 +219,14 @@ fun CombatScreen(
                                 Icon(
                                     imageVector = Icons.Default.Warning,
                                     contentDescription = null,
-                                    tint = TacticalAmber,
+                                    tint = PosterGoldHighlight,
                                     modifier = Modifier.size(14.dp),
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = alert,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = CloneArmorWhite,
+                                    color = PosterAgedCream,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -230,9 +251,47 @@ fun CombatScreen(
                         .testTag("combat_battlefield_canvas"),
                 )
 
-                // Subtle lateral drag hint in bottom corner of battlefield
+                // Active battlefield boost duration chips
+                if (snapshot.activeBuffs.isNotEmpty()) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(8.dp),
+                    ) {
+                        snapshot.activeBuffs.forEach { buff ->
+                            val buffColor = when (buff.kind) {
+                                RewardKind.ABILITY_CHARGE -> PosterSteelBlue
+                                RewardKind.FIRE_RATE_BOOST -> PosterGoldHighlight
+                                RewardKind.DAMAGE_BOOST -> PosterVermilion
+                                RewardKind.DEFENSIVE_BOOST -> PosterSageHighlight
+                                RewardKind.COMMAND_RESERVE_BOOST -> PosterBurntOrange
+                            }
+                            Surface(
+                                color = PosterCharcoalInk.copy(alpha = 0.86f),
+                                border = BorderStroke(1.dp, buffColor),
+                                shape = MaterialTheme.shapes.extraSmall,
+                                modifier = Modifier.testTag("active_buff_${buff.kind.name.lowercase()}"),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                ) {
+                                    Text(
+                                        text = "${buff.kind.shortLabel} ${buff.remainingSec.toInt() + 1}s",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = buffColor,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Subtle lateral drag hint in top-right corner
                 Surface(
-                    color = ObsidianNight.copy(alpha = 0.7f),
+                    color = PosterCharcoalInk.copy(alpha = 0.78f),
+                    border = BorderStroke(1.dp, PosterCreamRule.copy(alpha = 0.45f)),
                     shape = MaterialTheme.shapes.extraSmall,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -245,14 +304,14 @@ fun CombatScreen(
                         Icon(
                             imageVector = Icons.Default.Swipe,
                             contentDescription = "Drag horizontally to steer formation",
-                            tint = HoloCyan,
+                            tint = PosterGoldHighlight,
                             modifier = Modifier.size(14.dp),
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "DRAG TO MANEUVER • TAP ENEMY TO FOCUS",
+                            text = "DRAG TO STEER • TAP ENEMY TO FOCUS",
                             style = MaterialTheme.typography.labelSmall,
-                            color = CloneArmorMuted,
+                            color = PosterAgedCream,
                         )
                     }
                 }
@@ -260,8 +319,8 @@ fun CombatScreen(
 
             // Compact Real-Time Tactical Command Deck (never pauses combat)
             Surface(
-                color = CharcoalPanel,
-                border = BorderStroke(1.dp, SlateBorder),
+                color = PosterCharcoalInk,
+                border = BorderStroke(1.2.dp, PosterCreamRule.copy(alpha = 0.6f)),
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
@@ -271,7 +330,7 @@ fun CombatScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 8.dp, vertical = 8.dp)
                 ) {
-                    // 1. Squad & Leader Selector Chips (Free, 0 Reserve)
+                    // 1. Squad & Leader Selector Chips
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.fillMaxWidth(),
@@ -279,8 +338,8 @@ fun CombatScreen(
                         item {
                             val allSelected = snapshot.selectedSquadId == null
                             Surface(
-                                color = if (allSelected) HoloCyan.copy(alpha = 0.22f) else GunmetalSurface,
-                                border = BorderStroke(1.dp, if (allSelected) HoloCyan else SlateBorder),
+                                color = if (allSelected) PosterBurntOrange.copy(alpha = 0.30f) else PosterPanelNavy,
+                                border = BorderStroke(1.dp, if (allSelected) PosterBurntOrange else PosterBorderInk),
                                 shape = MaterialTheme.shapes.small,
                                 modifier = Modifier
                                     .height(48.dp)
@@ -295,12 +354,12 @@ fun CombatScreen(
                                     Text(
                                         text = "ALL",
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = if (allSelected) HoloCyan else CloneArmorWhite,
+                                        color = if (allSelected) PosterGoldHighlight else PosterAgedCream,
                                     )
                                     Text(
                                         text = "ARMY",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = CloneArmorMuted,
+                                        color = PosterMutedCream,
                                     )
                                 }
                             }
@@ -317,7 +376,7 @@ fun CombatScreen(
 
                     Spacer(modifier = Modifier.height(6.dp))
 
-                    // 2. Basic Orders Row (0 Reserve cost)
+                    // 2. Basic Orders Row
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.fillMaxWidth(),
@@ -329,8 +388,8 @@ fun CombatScreen(
                                 selectedSquadHud?.currentOrder == order
                             }
                             Surface(
-                                color = if (isActive) RepublicCrimson.copy(alpha = 0.28f) else GunmetalSurface,
-                                border = BorderStroke(1.dp, if (isActive) RepublicCrimson else SlateBorder),
+                                color = if (isActive) PosterVermilion.copy(alpha = 0.34f) else PosterPanelNavy,
+                                border = BorderStroke(1.dp, if (isActive) PosterVermilion else PosterBorderInk),
                                 shape = MaterialTheme.shapes.small,
                                 modifier = Modifier
                                     .weight(1f)
@@ -342,7 +401,7 @@ fun CombatScreen(
                                     Text(
                                         text = order.label,
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = CloneArmorWhite,
+                                        color = PosterAgedCream,
                                         maxLines = 1,
                                     )
                                 }
@@ -352,36 +411,34 @@ fun CombatScreen(
 
                     Spacer(modifier = Modifier.height(6.dp))
 
-                    // 3. Command Reserve + Strategic Commands + Selected Unit Active/Ult
+                    // 3. Command Reserve + Strategic Commands
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        // Reserve Gauge
                         Column(modifier = Modifier.width(74.dp)) {
                             Text(
                                 text = "CMD ${snapshot.commandReserve.toInt()}",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = TacticalAmber,
+                                color = PosterGoldHighlight,
                             )
                             Spacer(modifier = Modifier.height(3.dp))
                             LinearProgressIndicator(
                                 progress = { (snapshot.commandReserve / snapshot.maxCommandReserve).coerceIn(0f, 1f) },
-                                color = TacticalAmber,
-                                trackColor = GunmetalSurface,
+                                color = PosterGoldHighlight,
+                                trackColor = PosterSlateSurface,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(6.dp),
                             )
                         }
 
-                        // Strategic Commands (Cost Reserve)
                         StrategicCommand.entries.forEach { cmd ->
                             val affordable = snapshot.commandReserve >= cmd.cost
                             Surface(
-                                color = if (affordable) HoloCyan.copy(alpha = 0.16f) else GunmetalSurface.copy(alpha = 0.6f),
-                                border = BorderStroke(1.dp, if (affordable) HoloCyan else SlateBorder),
+                                color = if (affordable) PosterBurntOrange.copy(alpha = 0.24f) else PosterPanelNavy.copy(alpha = 0.6f),
+                                border = BorderStroke(1.dp, if (affordable) PosterBurntOrange else PosterBorderInk),
                                 shape = MaterialTheme.shapes.small,
                                 modifier = Modifier
                                     .weight(1f)
@@ -397,13 +454,13 @@ fun CombatScreen(
                                     Text(
                                         text = cmd.label.substringBefore(" "),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (affordable) CloneArmorWhite else CloneArmorMuted,
+                                        color = if (affordable) PosterAgedCream else PosterMutedCream,
                                         maxLines = 1,
                                     )
                                     Text(
                                         text = "${cmd.cost.toInt()} CR",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (affordable) TacticalAmber else CloneArmorMuted,
+                                        color = if (affordable) PosterGoldHighlight else PosterMutedCream,
                                     )
                                 }
                             }
@@ -420,11 +477,12 @@ fun CombatScreen(
                             Button(
                                 onClick = { engine.triggerSquadActive(selectedSquadHud.unitId) },
                                 enabled = activeReady,
+                                shape = MaterialTheme.shapes.small,
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = HoloCyan,
-                                    contentColor = ObsidianNight,
-                                    disabledContainerColor = GunmetalSurface,
-                                    disabledContentColor = CloneArmorMuted,
+                                    containerColor = PosterBurntOrange,
+                                    contentColor = PosterAgedCream,
+                                    disabledContainerColor = PosterSlateSurface,
+                                    disabledContentColor = PosterMutedCream,
                                 ),
                                 contentPadding = PaddingValues(horizontal = 10.dp),
                                 modifier = Modifier
@@ -446,11 +504,12 @@ fun CombatScreen(
                             Button(
                                 onClick = { engine.triggerSquadUltimate(selectedSquadHud.unitId) },
                                 enabled = ultReady,
+                                shape = MaterialTheme.shapes.small,
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = RepublicCrimson,
-                                    contentColor = CloneArmorWhite,
-                                    disabledContainerColor = GunmetalSurface,
-                                    disabledContentColor = CloneArmorMuted,
+                                    containerColor = PosterVermilion,
+                                    contentColor = PosterAgedCream,
+                                    disabledContainerColor = PosterSlateSurface,
+                                    disabledContentColor = PosterMutedCream,
                                 ),
                                 contentPadding = PaddingValues(horizontal = 10.dp),
                                 modifier = Modifier
@@ -473,6 +532,16 @@ fun CombatScreen(
             }
         }
 
+        // Brief Theatrical 1977 Chapter Iris Reveal on mission start (tap-to-skip, never pauses engine)
+        if (showChapterIntro) {
+            CinematicChapterIntroOverlay(
+                chapterIndex = mission.orderIndex,
+                theaterLabel = mission.theater.label,
+                missionTitle = mission.title,
+                onFinished = { showChapterIntro = false },
+            )
+        }
+
         // Victory / Defeat After-Action Report Overlay
         snapshot.outcome?.let { outcome ->
             BattleOutcomeOverlay(
@@ -492,13 +561,13 @@ private fun SquadChipItem(
 ) {
     val dead = squad.aliveCount == 0
     val borderColor = when {
-        dead -> SeparatistDanger.copy(alpha = 0.4f)
-        isSelected -> HoloCyan
-        squad.ultimateCharge >= 100f -> TacticalAmber
-        else -> SlateBorder
+        dead -> PosterSeparatistDanger.copy(alpha = 0.4f)
+        isSelected -> PosterBurntOrange
+        squad.ultimateCharge >= 100f -> PosterGoldHighlight
+        else -> PosterBorderInk
     }
     Surface(
-        color = if (isSelected) HoloCyan.copy(alpha = 0.18f) else GunmetalSurface,
+        color = if (isSelected) PosterBurntOrange.copy(alpha = 0.24f) else PosterPanelNavy,
         border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, borderColor),
         shape = MaterialTheme.shapes.small,
         modifier = Modifier
@@ -520,19 +589,19 @@ private fun SquadChipItem(
                 Text(
                     text = squad.roleCode,
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (dead) CloneArmorMuted else if (squad.isLeader) TacticalAmber else CloneArmorWhite,
+                    color = if (dead) PosterMutedCream else if (squad.isLeader) PosterGoldHighlight else PosterAgedCream,
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = "${squad.aliveCount}/${squad.totalCount}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (dead) SeparatistDanger else HoloCyan,
+                    color = if (dead) PosterSeparatistDanger else PosterSteelBlue,
                 )
             }
             LinearProgressIndicator(
                 progress = { squad.hpFraction },
-                color = if (dead) SeparatistDanger else JediEmerald,
-                trackColor = ObsidianNight,
+                color = if (dead) PosterSeparatistDanger else PosterSageHighlight,
+                trackColor = PosterCharcoalInk,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(4.dp),
@@ -551,12 +620,12 @@ private fun BattleOutcomeOverlay(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianNight.copy(alpha = 0.86f))
+            .background(PosterMidnightNavy.copy(alpha = 0.88f))
             .padding(16.dp)
     ) {
-        Card(
-            colors = CardDefaults.cardColors(containerColor = CharcoalPanel),
-            border = BorderStroke(2.dp, if (outcome.victory) HoloCyan else RepublicCrimson),
+        PosterPanelCard(
+            containerColor = PosterCharcoalInk,
+            accentBorder = if (outcome.victory) PosterGoldHighlight else PosterVermilion,
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 520.dp)
@@ -565,13 +634,13 @@ private fun BattleOutcomeOverlay(
                 Text(
                     text = if (outcome.victory) "SECTOR SECURED — VICTORY" else "FORMATION OVERRUN — DEFEAT",
                     style = MaterialTheme.typography.headlineSmall,
-                    color = if (outcome.victory) HoloCyan else RepublicCrimson,
+                    color = if (outcome.victory) PosterGoldHighlight else PosterVermilion,
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = "${mission.title} • ${outcome.durationSec}s • AI Tactic: ${outcome.finalEnemyTactic.label}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = CloneArmorMuted,
+                    color = PosterMutedCream,
                 )
 
                 if (outcome.victory) {
@@ -581,7 +650,7 @@ private fun BattleOutcomeOverlay(
                             Icon(
                                 imageVector = Icons.Default.Star,
                                 contentDescription = null,
-                                tint = if (idx < outcome.stars) TacticalAmber else SlateBorder,
+                                tint = if (idx < outcome.stars) PosterGoldHighlight else PosterBorderInk,
                                 modifier = Modifier.size(24.dp),
                             )
                         }
@@ -594,23 +663,25 @@ private fun BattleOutcomeOverlay(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Surface(
-                        color = GunmetalSurface,
+                        color = PosterPanelNavy,
+                        border = BorderStroke(1.dp, PosterBorderInk),
                         shape = MaterialTheme.shapes.small,
                         modifier = Modifier.weight(1f),
                     ) {
                         Column(modifier = Modifier.padding(10.dp)) {
-                            Text("REQUISITION CREDITS", style = MaterialTheme.typography.labelSmall, color = CloneArmorMuted)
-                            Text("+${outcome.creditsEarned}", style = MaterialTheme.typography.titleMedium, color = TacticalAmber)
+                            Text("REQUISITION CREDITS", style = MaterialTheme.typography.labelSmall, color = PosterMutedCream)
+                            Text("+${outcome.creditsEarned}", style = MaterialTheme.typography.titleMedium, color = PosterGoldHighlight)
                         }
                     }
                     Surface(
-                        color = GunmetalSurface,
+                        color = PosterPanelNavy,
+                        border = BorderStroke(1.dp, PosterBorderInk),
                         shape = MaterialTheme.shapes.small,
                         modifier = Modifier.weight(1f),
                     ) {
                         Column(modifier = Modifier.padding(10.dp)) {
-                            Text("ALLOY SALVAGE", style = MaterialTheme.typography.labelSmall, color = CloneArmorMuted)
-                            Text("+${outcome.salvageEarned}", style = MaterialTheme.typography.titleMedium, color = HoloCyan)
+                            Text("ALLOY SALVAGE", style = MaterialTheme.typography.labelSmall, color = PosterMutedCream)
+                            Text("+${outcome.salvageEarned}", style = MaterialTheme.typography.titleMedium, color = PosterSteelBlue)
                         }
                     }
                 }
@@ -619,7 +690,7 @@ private fun BattleOutcomeOverlay(
                 Text(
                     text = "HYBRID XP & ROLE CONTRIBUTION",
                     style = MaterialTheme.typography.labelMedium,
-                    color = CloneArmorWhite,
+                    color = PosterAgedCream,
                 )
                 Spacer(modifier = Modifier.height(6.dp))
 
@@ -631,7 +702,8 @@ private fun BattleOutcomeOverlay(
                 ) {
                     items(outcome.unitContributions, key = { it.unitId }) { contrib ->
                         Surface(
-                            color = GunmetalSurface,
+                            color = PosterPanelNavy,
+                            border = BorderStroke(1.dp, PosterBorderInk),
                             shape = MaterialTheme.shapes.small,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -643,18 +715,18 @@ private fun BattleOutcomeOverlay(
                                     Text(
                                         text = "${contrib.unitName} (${contrib.role.shortCode})",
                                         style = MaterialTheme.typography.titleSmall,
-                                        color = CloneArmorWhite,
+                                        color = PosterAgedCream,
                                     )
                                     Text(
                                         text = "+${contrib.totalXp} XP",
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = JediEmerald,
+                                        color = PosterSageHighlight,
                                     )
                                 }
                                 Text(
                                     text = "Part ${contrib.participationXp} + Role ${contrib.contributionXp} • DMG ${contrib.damageDealt} • BLK ${contrib.damageBlocked} • SUP ${contrib.supportAndReconScore} • KO ${contrib.kills}",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = CloneArmorMuted,
+                                    color = PosterMutedCream,
                                 )
                             }
                         }
@@ -664,9 +736,10 @@ private fun BattleOutcomeOverlay(
                 Spacer(modifier = Modifier.height(12.dp))
                 Button(
                     onClick = onContinue,
+                    shape = MaterialTheme.shapes.small,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (outcome.victory) HoloCyan else RepublicCrimson,
-                        contentColor = if (outcome.victory) ObsidianNight else CloneArmorWhite,
+                        containerColor = if (outcome.victory) PosterBurntOrange else PosterVermilion,
+                        contentColor = PosterAgedCream,
                     ),
                     modifier = Modifier
                         .fillMaxWidth()

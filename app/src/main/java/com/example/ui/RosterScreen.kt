@@ -22,12 +22,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Upgrade
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -45,24 +42,46 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.domain.EquipSlot
 import com.example.domain.ProgressionRules
+import com.example.domain.SilhouetteStyle
 import com.example.domain.UnitCatalog
 import com.example.domain.UnitCategory
-import com.example.ui.theme.CharcoalPanel
-import com.example.ui.theme.CloneArmorMuted
-import com.example.ui.theme.CloneArmorWhite
-import com.example.ui.theme.GunmetalSurface
-import com.example.ui.theme.HoloCyan
-import com.example.ui.theme.JediEmerald
-import com.example.ui.theme.ObsidianNight
-import com.example.ui.theme.RepublicCrimson
-import com.example.ui.theme.SlateBorder
-import com.example.ui.theme.TacticalAmber
+import com.example.ui.components.IllustratedUnitPortrait
+import com.example.ui.components.PosterPanelCard
+import com.example.ui.components.PosterSectionHeader
+import com.example.ui.theme.OswaldFamily
+import com.example.ui.theme.PosterAgedCream
+import com.example.ui.theme.PosterAtmosphericBlue
+import com.example.ui.theme.PosterBorderInk
+import com.example.ui.theme.PosterBurntOrange
+import com.example.ui.theme.PosterCharcoalInk
+import com.example.ui.theme.PosterCreamRule
+import com.example.ui.theme.PosterGoldHighlight
+import com.example.ui.theme.PosterMutedCream
+import com.example.ui.theme.PosterPanelNavy
+import com.example.ui.theme.PosterSageHighlight
+import com.example.ui.theme.PosterSlateSurface
+import com.example.ui.theme.PosterSteelBlue
+import com.example.ui.theme.PosterVermilion
+
+private fun portraitAccentFor(silhouette: SilhouetteStyle): Color = when (silhouette) {
+    SilhouetteStyle.ARC_TROOPER,
+    SilhouetteStyle.CLONE_COMMANDER,
+    SilhouetteStyle.SHOCK_TROOPER -> PosterVermilion
+    SilhouetteStyle.COMMANDO,
+    SilhouetteStyle.SNIPER,
+    SilhouetteStyle.ARF_RECON,
+    SilhouetteStyle.FLEET_SHIP -> PosterSteelBlue
+    SilhouetteStyle.ANTI_ARMOR,
+    SilhouetteStyle.AIRBORNE -> PosterGoldHighlight
+    SilhouetteStyle.JEDI_GENERAL -> PosterSageHighlight
+    else -> PosterBurntOrange
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -86,28 +105,22 @@ fun RosterScreen(
         modifier = modifier.fillMaxSize(),
     ) {
         item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = CharcoalPanel),
-                border = BorderStroke(1.5.dp, SlateBorder),
+            PosterPanelCard(
+                accentBorder = PosterBurntOrange,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    Text(
-                        text = "ACTIVE BATTLE FORMATION",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = CloneArmorWhite,
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Deploy up to 6 Clone Squads and 2 Leaders. Clone Troopers anchor the core line.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = CloneArmorMuted,
+                    PosterSectionHeader(
+                        title = "Active Battle Formation",
+                        subtitle = "Deploy up to 6 Clone Squads and 2 Leaders. Troopers anchor the line.",
+                        accentColor = PosterBurntOrange,
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
                         text = "CLONE SQUADS (${hubState.deployedSquads.size}/6)",
+                        fontFamily = OswaldFamily,
                         style = MaterialTheme.typography.labelSmall,
-                        color = HoloCyan,
+                        color = PosterSteelBlue,
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Row(
@@ -117,22 +130,44 @@ fun RosterScreen(
                         for (slot in 0..5) {
                             val assigned = hubState.deployedSquads.firstOrNull { it.doc.deployedSlot.toInt() == slot }
                             Surface(
-                                color = if (assigned != null) HoloCyan.copy(alpha = 0.18f) else GunmetalSurface,
-                                border = BorderStroke(1.dp, if (assigned != null) HoloCyan else SlateBorder),
+                                color = if (assigned != null) PosterAtmosphericBlue.copy(alpha = 0.28f) else PosterSlateSurface,
+                                border = BorderStroke(1.dp, if (assigned != null) PosterSteelBlue else PosterBorderInk),
                                 shape = MaterialTheme.shapes.extraSmall,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .height(54.dp)
                                     .clickable(enabled = assigned != null) {
                                         assigned?.let { inspectedUnitId = it.doc.id }
                                     },
                             ) {
-                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(2.dp)) {
-                                    Text(
-                                        text = assigned?.template?.role?.shortCode ?: "---",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (assigned != null) CloneArmorWhite else CloneArmorMuted,
-                                    )
+                                if (assigned != null) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center,
+                                        modifier = Modifier.padding(2.dp),
+                                    ) {
+                                        IllustratedUnitPortrait(
+                                            silhouette = assigned.template.silhouette,
+                                            isLeader = false,
+                                            accentColor = portraitAccentFor(assigned.template.silhouette),
+                                            modifier = Modifier.size(26.dp, 28.dp),
+                                        )
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = assigned.template.role.shortCode,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = PosterAgedCream,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                } else {
+                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(2.dp)) {
+                                        Text(
+                                            text = "---",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = PosterMutedCream,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -141,8 +176,9 @@ fun RosterScreen(
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
                         text = "COMMAND LEADERS (${hubState.deployedLeaders.size}/2)",
+                        fontFamily = OswaldFamily,
                         style = MaterialTheme.typography.labelSmall,
-                        color = TacticalAmber,
+                        color = PosterGoldHighlight,
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Row(
@@ -152,24 +188,45 @@ fun RosterScreen(
                         for (slot in 6..7) {
                             val assigned = hubState.deployedLeaders.firstOrNull { it.doc.deployedSlot.toInt() == slot }
                             Surface(
-                                color = if (assigned != null) TacticalAmber.copy(alpha = 0.16f) else GunmetalSurface,
-                                border = BorderStroke(1.dp, if (assigned != null) TacticalAmber else SlateBorder),
+                                color = if (assigned != null) PosterGoldHighlight.copy(alpha = 0.18f) else PosterSlateSurface,
+                                border = BorderStroke(1.dp, if (assigned != null) PosterGoldHighlight else PosterBorderInk),
                                 shape = MaterialTheme.shapes.small,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .height(52.dp)
                                     .clickable(enabled = assigned != null) {
                                         assigned?.let { inspectedUnitId = it.doc.id }
                                     },
                             ) {
-                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp)) {
-                                    Text(
-                                        text = assigned?.template?.name ?: "OPEN LEADER SLOT",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (assigned != null) CloneArmorWhite else CloneArmorMuted,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                    modifier = Modifier.padding(horizontal = 6.dp),
+                                ) {
+                                    if (assigned != null) {
+                                        IllustratedUnitPortrait(
+                                            silhouette = assigned.template.silhouette,
+                                            isLeader = true,
+                                            accentColor = portraitAccentFor(assigned.template.silhouette),
+                                            modifier = Modifier.size(30.dp, 36.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = assigned.template.name,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = PosterAgedCream,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    } else {
+                                        Text(
+                                            text = "OPEN LEADER SLOT",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = PosterMutedCream,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -190,7 +247,7 @@ fun RosterScreen(
     if (inspectedUnit != null) {
         ModalBottomSheet(
             onDismissRequest = { inspectedUnitId = null },
-            containerColor = CharcoalPanel,
+            containerColor = PosterCharcoalInk,
         ) {
             UnitDossierSheet(
                 unit = inspectedUnit,
@@ -216,51 +273,73 @@ private fun UnitRosterCard(
     val isLeader = unit.template.category == UnitCategory.LEADER
     val lv = unit.doc.level.toInt()
     val xpNeeded = ProgressionRules.xpRequiredForLevel(lv).coerceAtLeast(1)
+    val accentColor = portraitAccentFor(unit.template.silhouette)
 
-    Card(
-        colors = CardDefaults.cardColors(containerColor = CharcoalPanel),
-        border = BorderStroke(1.dp, if (deployed) (if (isLeader) TacticalAmber else HoloCyan) else SlateBorder),
+    PosterPanelCard(
+        containerColor = PosterPanelNavy,
+        accentBorder = if (deployed) (if (isLeader) PosterGoldHighlight else PosterSteelBlue) else PosterBorderInk,
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onInspect)
             .testTag("unit_card_${unit.template.id}"),
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(12.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
+                IllustratedUnitPortrait(
+                    silhouette = unit.template.silhouette,
+                    isLeader = isLeader,
+                    accentColor = accentColor,
+                    modifier = Modifier.size(58.dp, 68.dp),
+                )
+
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Surface(
-                            color = if (isLeader) TacticalAmber.copy(alpha = 0.2f) else RepublicCrimson.copy(alpha = 0.22f),
+                            color = if (isLeader) PosterGoldHighlight.copy(alpha = 0.22f) else accentColor.copy(alpha = 0.24f),
+                            border = BorderStroke(1.dp, if (isLeader) PosterGoldHighlight else accentColor),
                             shape = MaterialTheme.shapes.extraSmall,
                         ) {
                             Text(
                                 text = unit.template.role.shortCode,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (isLeader) TacticalAmber else CloneArmorWhite,
+                                color = if (isLeader) PosterGoldHighlight else PosterAgedCream,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             )
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = unit.template.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = CloneArmorWhite,
+                            text = unit.template.name.uppercase(),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = PosterAgedCream,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = "${unit.template.callsign} • Squad x${unit.template.squadSize} • Lv.$lv/${ProgressionRules.MAX_LEVEL}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = CloneArmorMuted,
+                        color = PosterMutedCream,
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    LinearProgressIndicator(
+                        progress = { (unit.doc.xp.toFloat() / xpNeeded).coerceIn(0f, 1f) },
+                        color = PosterSageHighlight,
+                        trackColor = PosterSlateSurface,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp),
                     )
                 }
 
                 OutlinedButton(
                     onClick = onToggleDeploy,
-                    border = BorderStroke(1.dp, if (deployed) RepublicCrimson else HoloCyan),
+                    shape = MaterialTheme.shapes.small,
+                    border = BorderStroke(1.2.dp, if (deployed) PosterVermilion else PosterBurntOrange),
                     contentPadding = PaddingValues(horizontal = 12.dp),
                     modifier = Modifier
                         .height(48.dp)
@@ -269,20 +348,11 @@ private fun UnitRosterCard(
                     Text(
                         text = if (deployed) "BENCH" else "DEPLOY",
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (deployed) RepublicCrimson else HoloCyan,
+                        color = if (deployed) PosterVermilion else PosterGoldHighlight,
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-            LinearProgressIndicator(
-                progress = { (unit.doc.xp.toFloat() / xpNeeded).coerceIn(0f, 1f) },
-                color = JediEmerald,
-                trackColor = GunmetalSurface,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(5.dp),
-            )
             Spacer(modifier = Modifier.height(8.dp))
             Row(
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -291,19 +361,19 @@ private fun UnitRosterCard(
                 Text(
                     text = "PWR ${unit.stats.powerRating} • HP ${unit.stats.maxHp.toInt()} • DMG ${unit.stats.attackDamage.toInt()}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = CloneArmorWhite,
+                    color = PosterAgedCream,
                 )
                 if (unit.stats.unspentTrainingPoints > 0) {
                     Text(
                         text = "+${unit.stats.unspentTrainingPoints} TRAIN PTS",
                         style = MaterialTheme.typography.labelSmall,
-                        color = TacticalAmber,
+                        color = PosterGoldHighlight,
                     )
                 } else {
                     Text(
                         text = "INSPECT DOSSIER",
                         style = MaterialTheme.typography.labelSmall,
-                        color = HoloCyan,
+                        color = PosterSteelBlue,
                     )
                 }
             }
@@ -322,6 +392,9 @@ fun UnitDossierSheet(
     onUpgradeSlot: (String) -> Unit,
     onClose: () -> Unit,
 ) {
+    val isLeader = unit.template.category == UnitCategory.LEADER
+    val accentColor = portraitAccentFor(unit.template.silhouette)
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -330,38 +403,42 @@ fun UnitDossierSheet(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
+            IllustratedUnitPortrait(
+                silhouette = unit.template.silhouette,
+                isLeader = isLeader,
+                accentColor = accentColor,
+                modifier = Modifier.size(74.dp, 86.dp),
+            )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = unit.template.name.uppercase(),
                     style = MaterialTheme.typography.headlineSmall,
-                    color = CloneArmorWhite,
+                    color = PosterAgedCream,
                 )
                 Text(
                     text = "${unit.template.role.displayName} • Level ${unit.doc.level}/100 • Battles ${unit.doc.battlesFought}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = HoloCyan,
+                    color = PosterGoldHighlight,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = unit.template.loreSummary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PosterMutedCream,
                 )
             }
             IconButton(onClick = onClose) {
-                Icon(Icons.Default.Close, contentDescription = "Close dossier", tint = CloneArmorWhite)
+                Icon(Icons.Default.Close, contentDescription = "Close dossier", tint = PosterAgedCream)
             }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = unit.template.loreSummary,
-            style = MaterialTheme.typography.bodySmall,
-            color = CloneArmorMuted,
-        )
-
         Spacer(modifier = Modifier.height(12.dp))
-        HorizontalDivider(color = SlateBorder)
+        HorizontalDivider(color = PosterCreamRule.copy(alpha = 0.45f))
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Universal 4 Attributes + Reversible Training
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -371,26 +448,29 @@ fun UnitDossierSheet(
                 Text(
                     text = "UNIVERSAL ATTRIBUTES",
                     style = MaterialTheme.typography.titleSmall,
-                    color = CloneArmorWhite,
+                    color = PosterAgedCream,
                 )
                 Text(
-                    text = "Unspent Training Points: ${unit.stats.unspentTrainingPoints}",
+                    text = "Unspent Training Points: ${unit.stats.unspentTrainingPoints} • Credits $credits • Salvage $salvage",
                     style = MaterialTheme.typography.labelSmall,
-                    color = TacticalAmber,
+                    color = PosterGoldHighlight,
                 )
             }
             OutlinedButton(
                 onClick = onRespecTraining,
                 enabled = credits >= ProgressionRules.RESPEC_COST_CREDITS,
+                shape = MaterialTheme.shapes.small,
+                border = BorderStroke(1.dp, PosterBurntOrange),
                 modifier = Modifier
                     .height(48.dp)
                     .testTag("respec_training_button"),
             ) {
-                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                Icon(Icons.Default.Refresh, contentDescription = null, tint = PosterGoldHighlight, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
                     text = "RESPEC (${ProgressionRules.RESPEC_COST_CREDITS} Cr)",
                     style = MaterialTheme.typography.labelSmall,
+                    color = PosterAgedCream,
                 )
             }
         }
@@ -438,14 +518,13 @@ fun UnitDossierSheet(
         )
 
         Spacer(modifier = Modifier.height(12.dp))
-        HorizontalDivider(color = SlateBorder)
+        HorizontalDivider(color = PosterCreamRule.copy(alpha = 0.45f))
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Equipment & Ability Loadouts (Never resets XP)
         Text(
             text = "EQUIPMENT & LOADOUT (SWAP FREELY)",
             style = MaterialTheme.typography.titleSmall,
-            color = CloneArmorWhite,
+            color = PosterAgedCream,
         )
         Spacer(modifier = Modifier.height(8.dp))
 
@@ -543,7 +622,8 @@ private fun AttributeRow(
     onTrain: () -> Unit,
 ) {
     Surface(
-        color = GunmetalSurface,
+        color = PosterPanelNavy,
+        border = BorderStroke(1.dp, PosterBorderInk),
         shape = MaterialTheme.shapes.small,
         modifier = Modifier
             .fillMaxWidth()
@@ -555,11 +635,11 @@ private fun AttributeRow(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(text = label, style = MaterialTheme.typography.labelSmall, color = CloneArmorWhite)
+                Text(text = label, style = MaterialTheme.typography.labelSmall, color = PosterAgedCream)
                 Text(
                     text = "Nat $natural + Train $trained + Gear $gearAndPassive (Cap $ceiling)",
                     style = MaterialTheme.typography.labelSmall,
-                    color = CloneArmorMuted,
+                    color = PosterMutedCream,
                 )
             }
             IconButton(
@@ -569,7 +649,7 @@ private fun AttributeRow(
                 Icon(
                     imageVector = Icons.Default.Add,
                     contentDescription = "Train $label",
-                    tint = if (canTrain) TacticalAmber else SlateBorder,
+                    tint = if (canTrain) PosterGoldHighlight else PosterBorderInk,
                 )
             }
         }
@@ -588,7 +668,8 @@ private fun UpgradeSlotRow(
     val creditCost = 65 + rank * 35
     val salvageCost = 15 + rank * 10
     Surface(
-        color = GunmetalSurface,
+        color = PosterPanelNavy,
+        border = BorderStroke(1.dp, PosterBorderInk),
         shape = MaterialTheme.shapes.small,
         modifier = Modifier
             .fillMaxWidth()
@@ -603,25 +684,30 @@ private fun UpgradeSlotRow(
                 Text(
                     text = "$title (Rk $rank/$maxRank)",
                     style = MaterialTheme.typography.titleSmall,
-                    color = CloneArmorWhite,
+                    color = PosterAgedCream,
                     modifier = Modifier.weight(1f),
                 )
                 if (onCycle != null) {
                     OutlinedButton(
                         onClick = onCycle,
+                        shape = MaterialTheme.shapes.small,
+                        border = BorderStroke(1.dp, PosterSteelBlue),
                         contentPadding = PaddingValues(horizontal = 10.dp),
                         modifier = Modifier.height(48.dp),
                     ) {
-                        Text("SWAP", style = MaterialTheme.typography.labelSmall, color = HoloCyan)
+                        Text("SWAP", style = MaterialTheme.typography.labelSmall, color = PosterSteelBlue)
                     }
                     Spacer(modifier = Modifier.width(6.dp))
                 }
                 Button(
                     onClick = onUpgrade,
                     enabled = rank < maxRank,
+                    shape = MaterialTheme.shapes.small,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = RepublicCrimson,
-                        contentColor = CloneArmorWhite,
+                        containerColor = PosterVermilion,
+                        contentColor = PosterAgedCream,
+                        disabledContainerColor = PosterSlateSurface,
+                        disabledContentColor = PosterMutedCream,
                     ),
                     contentPadding = PaddingValues(horizontal = 10.dp),
                     modifier = Modifier.height(48.dp),
@@ -635,7 +721,7 @@ private fun UpgradeSlotRow(
                 }
             }
             Spacer(modifier = Modifier.height(4.dp))
-            Text(text = detail, style = MaterialTheme.typography.bodySmall, color = CloneArmorMuted)
+            Text(text = detail, style = MaterialTheme.typography.bodySmall, color = PosterMutedCream)
         }
     }
 }

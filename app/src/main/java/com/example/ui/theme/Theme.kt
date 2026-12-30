@@ -7,34 +7,34 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 
-private val RepublicDarkColorScheme = darkColorScheme(
-    primary = RepublicCrimson,
-    onPrimary = CloneArmorWhite,
-    primaryContainer = RepublicCrimsonDark,
-    onPrimaryContainer = CloneArmorWhite,
-    secondary = HoloCyan,
-    onSecondary = ObsidianNight,
-    secondaryContainer = HoloCyanDeep,
-    onSecondaryContainer = CloneArmorWhite,
-    tertiary = TacticalAmber,
-    onTertiary = ObsidianNight,
-    background = ObsidianNight,
-    onBackground = CloneArmorWhite,
-    surface = CharcoalPanel,
-    onSurface = CloneArmorWhite,
-    surfaceVariant = GunmetalSurface,
-    onSurfaceVariant = CloneArmorMuted,
-    outline = SlateBorder,
-    error = SeparatistDanger,
-    onError = CloneArmorWhite,
+private val PosterDarkColorScheme = darkColorScheme(
+    primary = PosterBurntOrange,
+    onPrimary = PosterAgedCream,
+    primaryContainer = PosterDeepCrimson,
+    onPrimaryContainer = PosterAgedCream,
+    secondary = PosterAtmosphericBlue,
+    onSecondary = PosterAgedCream,
+    secondaryContainer = PosterSlateSurface,
+    onSecondaryContainer = PosterAgedCream,
+    tertiary = PosterGoldHighlight,
+    onTertiary = PosterCharcoalInk,
+    background = PosterMidnightNavy,
+    onBackground = PosterAgedCream,
+    surface = PosterPanelNavy,
+    onSurface = PosterAgedCream,
+    surfaceVariant = PosterSlateSurface,
+    onSurfaceVariant = PosterMutedCream,
+    outline = PosterBorderInk,
+    error = PosterVermilion,
+    onError = PosterAgedCream,
 )
 
-// Angular cut-corner shapes echoing 2003 Clone Wars graphic geometry
-val RepublicShapes = Shapes(
-    extraSmall = CutCornerShape(4.dp),
-    small = CutCornerShape(6.dp),
-    medium = CutCornerShape(10.dp),
-    large = CutCornerShape(14.dp),
+// Crisp chamfered poster-frame geometry echoing 1977 lithograph border plates
+val PosterShapes = Shapes(
+    extraSmall = CutCornerShape(2.dp),
+    small = CutCornerShape(4.dp),
+    medium = CutCornerShape(6.dp),
+    large = CutCornerShape(8.dp),
 )
 
 @Composable
@@ -42,9 +42,9 @@ fun RepublicCampaignTheme(
     content: @Composable () -> Unit,
 ) {
     MaterialTheme(
-        colorScheme = RepublicDarkColorScheme,
+        colorScheme = PosterDarkColorScheme,
         typography = RepublicTypography,
-        shapes = RepublicShapes,
+        shapes = PosterShapes,
         content = content,
     )
 }

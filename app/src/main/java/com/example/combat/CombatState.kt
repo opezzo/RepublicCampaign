@@ -35,6 +35,74 @@ enum class CombatPhase {
     DEFEAT,
 }
 
+enum class RewardKind(
+    val shortLabel: String,
+    val floatingLabel: String,
+    val durationSec: Float,
+) {
+    ABILITY_CHARGE("ABILITY+", "+ABILITY CHARGE", 9.0f),
+    FIRE_RATE_BOOST("RAPID FIRE", "+FIRE RATE", 10.0f),
+    DAMAGE_BOOST("OVERCHARGE", "+30% DMG", 10.0f),
+    DEFENSIVE_BOOST("SHIELD+", "+DEFENSE", 10.0f),
+    COMMAND_RESERVE_BOOST("CMD SURGE", "+CMD RESERVE", 9.0f),
+}
+
+data class ActiveBuffHudState(
+    val kind: RewardKind,
+    val remainingSec: Float,
+    val durationSec: Float,
+)
+
+enum class ObstacleKind(
+    val label: String,
+    val specialistHint: String,
+    val collisionDamage: Float,
+) {
+    REINFORCED_BARRICADE("BARRICADE", "NEED HEAVY", 24f),
+    ENERGY_BARRIER("ENERGY WALL", "NEED EMP", 26f),
+    ARMORED_BLOCKADE("ARMOR BLOCK", "NEED ANTI-ARMOR", 30f),
+    ELEVATED_EMPLACEMENT("TURRET NEST", "NEED SNIPER/AT", 22f),
+    DENSE_DEFENSIVE_NEST("BUNKER NEST", "NEED BREACH", 25f),
+}
+
+enum class RouteLaneType(val label: String) {
+    SAFE_CORRIDOR("CLEAR"),
+    SPECIALIST_BREACH("BREACH"),
+    HIGH_RISK_CACHE("RISK+BOOST"),
+    EXPOSED_FLANK("FLANK"),
+}
+
+data class BattlefieldRewardVisual(
+    val id: String,
+    val kind: RewardKind,
+    val x: Float,
+    val y: Float,
+    val pulsePhase: Float,
+)
+
+data class BattlefieldObstacleVisual(
+    val id: String,
+    val kind: ObstacleKind,
+    val x: Float,
+    val y: Float,
+    val halfWidth: Float,
+    val hpFraction: Float,
+    val isDisabled: Boolean,
+    val wrongUnitWarningTimer: Float,
+    val specialistHint: String,
+)
+
+data class RouteSegmentVisual(
+    val yStart: Float,
+    val yEnd: Float,
+    val leftType: RouteLaneType,
+    val centerType: RouteLaneType,
+    val rightType: RouteLaneType,
+    val leftNote: String,
+    val centerNote: String,
+    val rightNote: String,
+)
+
 data class DeployedSquadSpec(
     val unitId: String,
     val template: UnitTemplate,
@@ -148,6 +216,9 @@ data class CombatSnapshot(
     val mission: MissionDef,
     val phase: CombatPhase,
     val elapsedSec: Float,
+    val scrollDistance: Float,
+    val sectorProgress: Float,
+    val advanceSpeed: Float,
     val formationOffsetX: Float,
     val cameraSwayX: Float,
     val screenShake: Float,
@@ -166,8 +237,12 @@ data class CombatSnapshot(
     val enemyTotalCount: Int,
     val defensiveWallActiveSec: Float,
     val precisionVolleyActiveSec: Float,
+    val activeBuffs: List<ActiveBuffHudState>,
     val squadHudStates: List<SquadHudState>,
     val units: List<CombatUnitVisual>,
+    val rewards: List<BattlefieldRewardVisual>,
+    val obstacles: List<BattlefieldObstacleVisual>,
+    val routeChoices: List<RouteSegmentVisual>,
     val projectiles: List<CombatProjectileVisual>,
     val slashes: List<CombatSlashVisual>,
     val explosions: List<CombatExplosionVisual>,

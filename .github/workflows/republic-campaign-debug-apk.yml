@@ -1,0 +1,105 @@
+name: Republic Campaign Debug APK
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-debug-apk:
+    name: Build Debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Configure Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Accept Android SDK licenses and install required SDK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +o pipefail
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          set -o pipefail
+          SDK_LIST="$(sdkmanager --list)"
+          PLATFORM_PKG="platforms;android-37.0"
+          if ! grep -Fq "platforms;android-37.0" <<< "${SDK_LIST}"; then
+            if grep -Fq "platforms;android-37" <<< "${SDK_LIST}"; then
+              PLATFORM_PKG="platforms;android-37"
+            fi
+          fi
+          sdkmanager --install "platform-tools" "${PLATFORM_PKG}" "build-tools;37.0.0"
+
+      - name: Prepare debug signing keystore
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -f debug.keystore ]; then
+            if [ -f debug.keystore.base64 ]; then
+              base64 -d debug.keystore.base64 > debug.keystore
+            else
+              echo "Error: debug.keystore.base64 is missing and debug.keystore is not present."
+              exit 1
+            fi
+          fi
+
+      - name: Set up Gradle with caching
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Ensure Gradle wrapper is executable
+        shell: bash
+        run: chmod +x ./gradlew
+
+      - name: Build Debug APK
+        shell: bash
+        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Verify generated Debug APK
+        id: verify_apk
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK_PATH="$(find . -path '*/build/outputs/apk/*' -type f -name '*debug*.apk' | sort | head -n 1 || true)"
+          if [ -z "${APK_PATH}" ]; then
+            APK_PATH="$(find . -path '*/build/outputs/*' -type f -name '*debug*.apk' | sort | head -n 1 || true)"
+          fi
+          if [ -z "${APK_PATH}" ] || [ ! -s "${APK_PATH}" ]; then
+            echo "Build verification failed: no non-empty debug APK found under build/outputs."
+            exit 1
+          fi
+          APK_PATH="${APK_PATH#./}"
+          APK_DIR="$(dirname "${APK_PATH}")"
+          APK_SIZE="$(wc -c < "${APK_PATH}")"
+          echo "apk_path=${APK_PATH}" >> "$GITHUB_OUTPUT"
+          echo "apk_dir=${APK_DIR}" >> "$GITHUB_OUTPUT"
+          echo "Build result: SUCCESS"
+          echo "Debug APK directory: ${APK_DIR}"
+          echo "Debug APK file: ${APK_PATH}"
+          echo "Debug APK size (bytes): ${APK_SIZE}"
+
+      - name: Upload Debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Republic-Campaign-Debug-APK
+          path: ${{ steps.verify_apk.outputs.apk_path }}
+          retention-days: 14
+          if-no-files-found: error

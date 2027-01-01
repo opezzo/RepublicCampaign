@@ -25,10 +25,14 @@ import com.example.ui.theme.PosterAtmosphericBlue
 import com.example.ui.theme.PosterBurntOrange
 import com.example.ui.theme.PosterCharcoalInk
 import com.example.ui.theme.PosterCreamRule
+import com.example.ui.theme.PosterElectricCobalt
 import com.example.ui.theme.PosterGoldHighlight
+import com.example.ui.theme.PosterIceFlare
 import com.example.ui.theme.PosterMidnightNavy
 import com.example.ui.theme.PosterMutedCream
 import com.example.ui.theme.PosterSeparatistOchre
+import com.example.ui.theme.PosterStarburstCore
+import com.example.ui.theme.PosterStarfieldBlack
 import com.example.ui.theme.PosterSteelBlue
 import com.example.ui.theme.PosterVermilion
 
@@ -56,20 +60,34 @@ fun IllustratedUnitPortrait(
             val w = size.width
             val h = size.height
 
-            // Poster sky backdrop
+            // Deep Silver Screen starfield backdrop fading into cobalt glow & subtle warm horizon rim
             drawRect(
                 brush = Brush.verticalGradient(
-                    0.0f to PosterMidnightNavy,
-                    0.52f to PosterAtmosphericBlue.copy(alpha = 0.85f),
-                    0.82f to accentColor.copy(alpha = 0.88f),
-                    1.0f to PosterCharcoalInk,
+                    0.0f to PosterStarfieldBlack,
+                    0.46f to PosterMidnightNavy,
+                    0.78f to PosterAtmosphericBlue.copy(alpha = 0.72f),
+                    1.0f to accentColor.copy(alpha = 0.52f),
                 ),
             )
-            // Warm cream planetary halo
+            drawPosterStarfield(
+                seedStart = silhouette.ordinal * 31 + 1977,
+                starCount = 24,
+                flareCount = 1,
+                maxHeightRatio = 0.65f,
+            )
+            // Luminous electric cobalt planetary halo
             drawCircle(
-                color = PosterAgedCream.copy(alpha = 0.90f),
-                radius = w * 0.31f,
-                center = Offset(w * 0.68f, h * 0.32f),
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        PosterIceFlare.copy(alpha = 0.85f),
+                        PosterElectricCobalt.copy(alpha = 0.72f),
+                        Color.Transparent,
+                    ),
+                    center = Offset(w * 0.68f, h * 0.30f),
+                    radius = w * 0.34f,
+                ),
+                radius = w * 0.34f,
+                center = Offset(w * 0.68f, h * 0.30f),
             )
 
             when (silhouette) {
@@ -78,10 +96,10 @@ fun IllustratedUnitPortrait(
                 else -> drawClonePortrait(w, h, silhouette, accentColor, path)
             }
 
-            // Inner frame + vintage paper grain
+            // Inner frame + oil canvas weave
             drawRect(brush = grainBrush)
             drawRect(
-                color = PosterAgedCream.copy(alpha = 0.45f),
+                color = PosterIceFlare.copy(alpha = 0.35f),
                 style = Stroke(width = 1.dp.toPx()),
             )
         }
@@ -256,11 +274,19 @@ private fun DrawScope.drawJediPortrait(
         size = Size(w * 0.32f, h * 0.22f),
     )
 
-    // Iconic diagonal glowing lightsaber slash
-    val base = Offset(w * 0.64f, h * 0.74f)
+    // Iconic diagonal glowing lightsaber slash with incandescent 8-point starburst flare
+    val base = Offset(w * 0.62f, h * 0.72f)
     val tip = Offset(w * 0.88f, h * 0.14f)
     drawLine(PosterSteelBlue, base, tip, strokeWidth = 7.dp.toPx(), cap = StrokeCap.Round)
-    drawLine(PosterAgedCream, base, tip, strokeWidth = 2.6.dp.toPx(), cap = StrokeCap.Round)
+    drawLine(PosterStarburstCore, base, tip, strokeWidth = 2.6.dp.toPx(), cap = StrokeCap.Round)
+    drawStarburstFlare(
+        center = Offset(w * 0.66f, h * 0.64f),
+        outerRadius = w * 0.24f,
+        glowColor = PosterGoldHighlight,
+        coreColor = PosterStarburstCore,
+        rays = 8,
+        alpha = 0.95f,
+    )
 }
 
 private fun DrawScope.drawShipPortrait(
@@ -310,10 +336,17 @@ fun IllustratedCommanderPortrait(
             val h = size.height
             drawRect(
                 brush = Brush.verticalGradient(
-                    0.0f to PosterCharcoalInk,
-                    0.60f to PosterVermilion.copy(alpha = 0.78f),
-                    1.0f to PosterBurntOrange.copy(alpha = 0.85f),
+                    0.0f to PosterStarfieldBlack,
+                    0.50f to PosterMidnightNavy,
+                    0.82f to PosterVermilion.copy(alpha = 0.68f),
+                    1.0f to PosterBurntOrange.copy(alpha = 0.78f),
                 ),
+            )
+            drawPosterStarfield(
+                seedStart = personality.ordinal * 41 + 99,
+                starCount = 22,
+                flareCount = 1,
+                maxHeightRatio = 0.58f,
             )
             // Split-lit Separatist tactical droid head & shoulders
             path.reset()

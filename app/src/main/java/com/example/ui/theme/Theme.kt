@@ -8,17 +8,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 
 private val PosterDarkColorScheme = darkColorScheme(
-    primary = PosterBurntOrange,
+    primary = PosterAtmosphericBlue,
     onPrimary = PosterAgedCream,
-    primaryContainer = PosterDeepCrimson,
+    primaryContainer = PosterSlateSurface,
     onPrimaryContainer = PosterAgedCream,
-    secondary = PosterAtmosphericBlue,
+    secondary = PosterBurntOrange,
     onSecondary = PosterAgedCream,
-    secondaryContainer = PosterSlateSurface,
+    secondaryContainer = PosterDeepCrimson,
     onSecondaryContainer = PosterAgedCream,
     tertiary = PosterGoldHighlight,
     onTertiary = PosterCharcoalInk,
-    background = PosterMidnightNavy,
+    background = PosterStarfieldBlack,
     onBackground = PosterAgedCream,
     surface = PosterPanelNavy,
     onSurface = PosterAgedCream,

@@ -66,17 +66,17 @@ fun CampaignScreen(
     ) {
         item {
             PosterPanelCard(
-                accentBorder = PosterBurntOrange,
+                accentBorder = PosterSteelBlue,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 TheatricalHeroPoster(
                     mode = PosterHeroMode.CAMPAIGN_WAR,
                     title = "GALACTIC WAR THEATERS",
-                    billingLine = "UNLIMITED CAMPAIGN • ADAPTIVE SEPARATIST AI",
-                    yearTag = "EPISODE CHRONICLES",
+                    billingLine = "UNLIMITED CAMPAIGN · ADAPTIVE SEPARATIST AI",
+                    yearTag = "SILVER SCREEN EDITION",
                     modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(16f / 10f),
+                        .aspectRatio(16f / 9.4f),
                 )
                 Column(modifier = Modifier.padding(14.dp)) {
                     PosterSectionHeader(
@@ -273,9 +273,17 @@ private fun MissionCard(
             Button(
                 onClick = onDeploy,
                 enabled = unlocked,
-                shape = MaterialTheme.shapes.small,
+                shape = MaterialTheme.shapes.extraSmall,
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = when {
+                        !unlocked -> PosterBorderInk.copy(alpha = 0.5f)
+                        completed -> PosterGoldHighlight.copy(alpha = 0.6f)
+                        else -> PosterSteelBlue.copy(alpha = 0.9f)
+                    },
+                ),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (completed) PosterBurntOrange else PosterVermilion,
+                    containerColor = if (completed) PosterBurntOrange.copy(alpha = 0.88f) else PosterSteelBlue.copy(alpha = 0.24f),
                     contentColor = PosterAgedCream,
                     disabledContainerColor = PosterSlateSurface,
                     disabledContentColor = PosterMutedCream,

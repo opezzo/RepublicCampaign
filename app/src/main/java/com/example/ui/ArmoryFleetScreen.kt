@@ -69,17 +69,17 @@ fun ArmoryFleetScreen(
     ) {
         item {
             PosterPanelCard(
-                accentBorder = PosterBurntOrange,
+                accentBorder = PosterSteelBlue,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 TheatricalHeroPoster(
                     mode = PosterHeroMode.ORBITAL_FLEET,
                     title = "ORBITAL FLEET ARMORY",
                     billingLine = "VENATOR & LAAT/i SUPPORT WING",
-                    yearTag = "REPUBLIC REQUISITION",
+                    yearTag = "SILVER SCREEN EDITION",
                     modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(16f / 10f),
+                        .aspectRatio(16f / 9.4f),
                 )
                 Column(modifier = Modifier.padding(14.dp)) {
                     Text(
@@ -98,11 +98,12 @@ fun ArmoryFleetScreen(
                         enabled = orbitalRank < 10 && hubState.profile.credits >= orbitalCost,
                         shape = MaterialTheme.shapes.small,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = PosterBurntOrange,
+                            containerColor = PosterSteelBlue.copy(alpha = 0.24f),
                             contentColor = PosterAgedCream,
                             disabledContainerColor = PosterSlateSurface,
                             disabledContentColor = PosterMutedCream,
                         ),
+                        border = BorderStroke(1.dp, PosterSteelBlue.copy(alpha = 0.85f)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)

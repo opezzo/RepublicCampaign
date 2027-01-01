@@ -106,14 +106,14 @@ fun RosterScreen(
     ) {
         item {
             PosterPanelCard(
-                accentBorder = PosterBurntOrange,
+                accentBorder = PosterSteelBlue,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     PosterSectionHeader(
                         title = "Active Battle Formation",
                         subtitle = "Deploy up to 6 Clone Squads and 2 Leaders. Troopers anchor the line.",
-                        accentColor = PosterBurntOrange,
+                        accentColor = PosterSteelBlue,
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(

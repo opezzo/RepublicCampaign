@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,10 +26,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.MilitaryTech
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Swipe
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -50,11 +48,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.combat.CombatEngine
 import com.example.combat.CombatOutcomeSummary
 import com.example.combat.CombatPhase
 import com.example.combat.DeployedSquadSpec
-import com.example.combat.RewardKind
+import com.example.combat.SquadDeployStatus
 import com.example.combat.SquadHudState
 import com.example.combat.StrategicCommand
 import com.example.combat.TacticalOrder
@@ -63,19 +62,23 @@ import com.example.ui.components.CinematicChapterIntroOverlay
 import com.example.ui.components.PosterPanelCard
 import com.example.ui.theme.OswaldFamily
 import com.example.ui.theme.PosterAgedCream
+import com.example.ui.theme.PosterAtmosphericBlue
 import com.example.ui.theme.PosterBorderInk
 import com.example.ui.theme.PosterBurntOrange
 import com.example.ui.theme.PosterCharcoalInk
-import com.example.ui.theme.PosterCreamRule
+import com.example.ui.theme.PosterElectricCobalt
 import com.example.ui.theme.PosterGoldHighlight
+import com.example.ui.theme.PosterIceFlare
 import com.example.ui.theme.PosterMidnightNavy
 import com.example.ui.theme.PosterMutedCream
 import com.example.ui.theme.PosterPanelNavy
 import com.example.ui.theme.PosterSageHighlight
 import com.example.ui.theme.PosterSeparatistDanger
 import com.example.ui.theme.PosterSlateSurface
+import com.example.ui.theme.PosterStarfieldBlack
 import com.example.ui.theme.PosterSteelBlue
 import com.example.ui.theme.PosterVermilion
+import kotlin.math.roundToInt
 
 @Composable
 fun CombatScreen(
@@ -118,35 +121,37 @@ fun CombatScreen(
         }
     }
 
-    val selectedSquadHud = snapshot.squadHudStates.firstOrNull { it.unitId == snapshot.selectedSquadId }
-        ?: snapshot.squadHudStates.firstOrNull()
+    val selectedSquad = snapshot.squadHudStates.firstOrNull { it.unitId == snapshot.selectedSquadId }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(PosterCharcoalInk)
+            .background(PosterStarfieldBlack),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top Theatrical Telemetry Bar
+            // 1. Compact Silver Screen Mission & Objective Header
             Surface(
-                color = PosterCharcoalInk.copy(alpha = 0.96f),
-                border = BorderStroke(1.dp, PosterCreamRule.copy(alpha = 0.55f)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
+                color = PosterStarfieldBlack.copy(alpha = 0.96f),
+                border = BorderStroke(1.dp, PosterBorderInk.copy(alpha = 0.65f)),
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         IconButton(
                             onClick = onExitBattle,
-                            modifier = Modifier.testTag("combat_retreat_button"),
+                            modifier = Modifier.testTag("combat_back_button"),
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Retreat from battle",
+                                contentDescription = "Retreat from sector",
                                 tint = PosterAgedCream,
                             )
                         }
@@ -159,372 +164,209 @@ fun CombatScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = "${mission.missionType.label} • AI: ${snapshot.enemyTactic.label}",
-                                fontFamily = OswaldFamily,
+                                text = "${snapshot.objective.label.uppercase()} • ${snapshot.objective.secondaryStatus}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = PosterGoldHighlight,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = "REP ${snapshot.friendlyAliveCount}/${snapshot.friendlyTotalCount}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = PosterSteelBlue,
-                            )
-                            Text(
-                                text = "CIS ${snapshot.enemyAliveCount} • W${snapshot.wavesSpawned}/${snapshot.totalWaves}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = PosterSeparatistDanger,
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text = "ADVANCE ${(snapshot.sectorProgress * 100).toInt()}%",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = PosterAgedCream,
-                            modifier = Modifier.testTag("combat_sector_progress_label"),
-                        )
-                        LinearProgressIndicator(
-                            progress = { snapshot.sectorProgress.coerceIn(0f, 1f) },
-                            color = PosterBurntOrange,
-                            trackColor = PosterSlateSurface,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(5.dp)
-                                .testTag("combat_sector_progress_bar"),
-                        )
-                    }
-
-                    snapshot.tacticalAlert?.let { alert ->
-                        Spacer(modifier = Modifier.height(4.dp))
                         Surface(
-                            color = PosterVermilion.copy(alpha = 0.24f),
-                            border = BorderStroke(1.dp, PosterVermilion.copy(alpha = 0.78f)),
+                            color = PosterDeepBadgeColor(snapshot.enemyTactic.label),
+                            border = BorderStroke(1.dp, PosterVermilion.copy(alpha = 0.75f)),
                             shape = MaterialTheme.shapes.extraSmall,
-                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Warning,
-                                    contentDescription = null,
-                                    tint = PosterGoldHighlight,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = alert,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = PosterAgedCream,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+                            Text(
+                                text = snapshot.enemyTactic.label.take(12),
+                                fontFamily = OswaldFamily,
+                                fontSize = 9.sp,
+                                color = PosterAgedCream,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                            )
                         }
                     }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    LinearProgressIndicator(
+                        progress = { snapshot.objective.progressFraction.coerceIn(0f, 1f) },
+                        color = PosterSteelBlue,
+                        trackColor = PosterSlateSurface,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp),
+                    )
                 }
             }
 
-            // Live Interactive Rear-3/4 Perspective Battlefield
+            // 2. Main Vertical Five-Lane Tug-of-War Battlefield
             Box(
                 modifier = Modifier
-                    .weight(1f)
                     .fillMaxWidth()
+                    .weight(1f),
             ) {
                 CombatCanvas(
                     snapshot = snapshot,
-                    onLateralDrag = { delta -> engine.setFormationLateralTarget(delta) },
-                    onTapEnemyFocus = { wx, wy -> engine.focusEnemyNear(wx, wy) },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("combat_battlefield_canvas"),
+                    onLaneTap = { lane -> engine.onLaneTapped(lane) },
+                    onFocusTargetTap = { targetId -> engine.setFocusTarget(targetId) },
                 )
 
-                // Active battlefield boost duration chips
-                if (snapshot.activeBuffs.isNotEmpty()) {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(8.dp),
-                    ) {
-                        snapshot.activeBuffs.forEach { buff ->
-                            val buffColor = when (buff.kind) {
-                                RewardKind.ABILITY_CHARGE -> PosterSteelBlue
-                                RewardKind.FIRE_RATE_BOOST -> PosterGoldHighlight
-                                RewardKind.DAMAGE_BOOST -> PosterVermilion
-                                RewardKind.DEFENSIVE_BOOST -> PosterSageHighlight
-                                RewardKind.COMMAND_RESERVE_BOOST -> PosterBurntOrange
-                            }
-                            Surface(
-                                color = PosterCharcoalInk.copy(alpha = 0.86f),
-                                border = BorderStroke(1.dp, buffColor),
-                                shape = MaterialTheme.shapes.extraSmall,
-                                modifier = Modifier.testTag("active_buff_${buff.kind.name.lowercase()}"),
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                                ) {
-                                    Text(
-                                        text = "${buff.kind.shortLabel} ${buff.remainingSec.toInt() + 1}s",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = buffColor,
-                                    )
-                                }
-                            }
-                        }
-                    }
+                // Floating tactical guidance / status pill
+                val hintText = snapshot.tacticalAlert ?: when (selectedSquad?.deployStatus) {
+                    SquadDeployStatus.READY -> "TAP L1–L5 TO DEPLOY ${selectedSquad.roleCode} (${selectedSquad.deployCost} RES)"
+                    SquadDeployStatus.DEPLOYED -> "TAP ANOTHER LANE TO TRANSFER ${selectedSquad.roleCode} • TAP ENEMY TO FOCUS"
+                    SquadDeployStatus.TRANSFERRING -> "${selectedSquad.roleCode} MOVING TO LANE ${(selectedSquad.transferringToLane ?: 0) + 1}"
+                    else -> "SELECT SQUAD • DEPLOY OR REDIRECT"
                 }
-
-                // Subtle lateral drag hint in top-right corner
                 Surface(
-                    color = PosterCharcoalInk.copy(alpha = 0.78f),
-                    border = BorderStroke(1.dp, PosterCreamRule.copy(alpha = 0.45f)),
+                    color = PosterStarfieldBlack.copy(alpha = 0.84f),
+                    border = BorderStroke(
+                        1.dp,
+                        if (snapshot.tacticalAlert != null) PosterGoldHighlight else PosterBorderInk.copy(alpha = 0.8f),
+                    ),
                     shape = MaterialTheme.shapes.extraSmall,
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(8.dp),
+                        .align(Alignment.TopCenter)
+                        .padding(top = 6.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Swipe,
-                            contentDescription = "Drag horizontally to steer formation",
-                            tint = PosterGoldHighlight,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "DRAG TO STEER • TAP ENEMY TO FOCUS",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = PosterAgedCream,
-                        )
-                    }
+                    Text(
+                        text = hintText,
+                        fontFamily = OswaldFamily,
+                        fontSize = 10.sp,
+                        letterSpacing = 0.8.sp,
+                        color = if (snapshot.tacticalAlert != null) PosterGoldHighlight else PosterIceFlare,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                    )
                 }
             }
 
-            // Compact Real-Time Tactical Command Deck (never pauses combat)
+            // 3. Bottom Hybrid Real-Time Deployment & Tactical Command Deck
             Surface(
-                color = PosterCharcoalInk,
-                border = BorderStroke(1.2.dp, PosterCreamRule.copy(alpha = 0.6f)),
+                color = PosterStarfieldBlack.copy(alpha = 0.98f),
+                border = BorderStroke(1.dp, PosterBorderInk.copy(alpha = 0.78f)),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
+                    .navigationBarsPadding(),
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 8.dp)
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
                 ) {
-                    // 1. Squad & Leader Selector Chips
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    // Dual Distinct Resource Bars: DEPLOY RES (Electric Cobalt) vs CMD RESERVE (Starburst Gold)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        item {
-                            val allSelected = snapshot.selectedSquadId == null
-                            Surface(
-                                color = if (allSelected) PosterBurntOrange.copy(alpha = 0.30f) else PosterPanelNavy,
-                                border = BorderStroke(1.dp, if (allSelected) PosterBurntOrange else PosterBorderInk),
-                                shape = MaterialTheme.shapes.small,
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .clickable { engine.selectSquad(null) }
-                                    .testTag("squad_chip_all"),
-                            ) {
-                                Column(
-                                    verticalArrangement = Arrangement.Center,
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier.padding(horizontal = 12.dp),
-                                ) {
-                                    Text(
-                                        text = "ALL",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (allSelected) PosterGoldHighlight else PosterAgedCream,
-                                    )
-                                    Text(
-                                        text = "ARMY",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = PosterMutedCream,
-                                    )
-                                }
-                            }
-                        }
+                        ResourceMeter(
+                            label = "DEPLOY RES ${snapshot.deploymentResource.roundToInt()}/${snapshot.maxDeploymentResource.roundToInt()} (+${"%.1f".format(snapshot.deploymentRegenPerSec)}/s)",
+                            progress = (snapshot.deploymentResource / snapshot.maxDeploymentResource).coerceIn(0f, 1f),
+                            barColor = PosterElectricCobalt,
+                            modifier = Modifier.weight(1f),
+                        )
+                        ResourceMeter(
+                            label = "CMD RESERVE ${snapshot.commandReserve.roundToInt()}/${snapshot.maxCommandReserve.roundToInt()}",
+                            progress = (snapshot.commandReserve / snapshot.maxCommandReserve).coerceIn(0f, 1f),
+                            barColor = PosterGoldHighlight,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
 
-                        items(snapshot.squadHudStates, key = { it.unitId }) { sq ->
-                            SquadChipItem(
-                                squad = sq,
-                                isSelected = snapshot.selectedSquadId == sq.unitId,
-                                onClick = { engine.selectSquad(sq.unitId) },
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    // Squad & Leader Deployment Bar (6 squads + up to 2 leaders)
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        contentPadding = PaddingValues(horizontal = 2.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        items(snapshot.squadHudStates, key = { it.unitId }) { squad ->
+                            SquadDeploymentChip(
+                                squad = squad,
+                                isSelected = squad.unitId == snapshot.selectedSquadId,
+                                canAfford = snapshot.deploymentResource >= squad.deployCost,
+                                onSelect = { engine.selectSquad(squad.unitId) },
+                                onTriggerAbility = { engine.triggerSquadActive(squad.unitId) },
                             )
                         }
                     }
 
                     Spacer(modifier = Modifier.height(6.dp))
 
-                    // 2. Basic Orders Row
+                    // Tactical Order Deck (ADVANCE, HOLD, FLANK, FOCUS)
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         TacticalOrder.entries.forEach { order ->
-                            val isActive = if (snapshot.selectedSquadId == null) {
-                                snapshot.squadHudStates.all { it.currentOrder == order }
-                            } else {
-                                selectedSquadHud?.currentOrder == order
-                            }
+                            val isActive = selectedSquad?.currentOrder == order
                             Surface(
-                                color = if (isActive) PosterVermilion.copy(alpha = 0.34f) else PosterPanelNavy,
-                                border = BorderStroke(1.dp, if (isActive) PosterVermilion else PosterBorderInk),
-                                shape = MaterialTheme.shapes.small,
+                                color = if (isActive) PosterAtmosphericBlue else PosterSlateSurface,
+                                border = BorderStroke(1.dp, if (isActive) PosterIceFlare else PosterBorderInk),
+                                shape = MaterialTheme.shapes.extraSmall,
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
                                     .clickable { engine.issueOrder(order) }
-                                    .testTag("order_btn_${order.name.lowercase()}"),
+                                    .testTag("order_${order.name.lowercase()}"),
                             ) {
-                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
+                                Box(contentAlignment = Alignment.Center) {
                                     Text(
                                         text = order.label,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = PosterAgedCream,
-                                        maxLines = 1,
+                                        fontFamily = OswaldFamily,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 0.8.sp,
+                                        color = if (isActive) PosterAgedCream else PosterMutedCream,
                                     )
                                 }
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(5.dp))
 
-                    // 3. Command Reserve + Strategic Commands
+                    // Strategic Command Interventions (spending Command Reserve)
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Column(modifier = Modifier.width(74.dp)) {
-                            Text(
-                                text = "CMD ${snapshot.commandReserve.toInt()}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = PosterGoldHighlight,
-                            )
-                            Spacer(modifier = Modifier.height(3.dp))
-                            LinearProgressIndicator(
-                                progress = { (snapshot.commandReserve / snapshot.maxCommandReserve).coerceIn(0f, 1f) },
-                                color = PosterGoldHighlight,
-                                trackColor = PosterSlateSurface,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(6.dp),
-                            )
-                        }
-
                         StrategicCommand.entries.forEach { cmd ->
                             val affordable = snapshot.commandReserve >= cmd.cost
                             Surface(
-                                color = if (affordable) PosterBurntOrange.copy(alpha = 0.24f) else PosterPanelNavy.copy(alpha = 0.6f),
-                                border = BorderStroke(1.dp, if (affordable) PosterBurntOrange else PosterBorderInk),
-                                shape = MaterialTheme.shapes.small,
+                                color = if (affordable) PosterBurntOrange.copy(alpha = 0.25f) else PosterPanelNavy,
+                                border = BorderStroke(1.dp, if (affordable) PosterGoldHighlight.copy(alpha = 0.85f) else PosterBorderInk.copy(alpha = 0.5f)),
+                                shape = MaterialTheme.shapes.extraSmall,
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
-                                    .clickable(enabled = affordable) { engine.triggerStrategicCommand(cmd) }
-                                    .testTag("strat_btn_${cmd.name.lowercase()}"),
+                                    .clickable(enabled = affordable) {
+                                        engine.triggerStrategicCommand(cmd, snapshot.selectedLaneIndex)
+                                    }
+                                    .testTag("cmd_${cmd.name.lowercase()}"),
                             ) {
-                                Column(
-                                    verticalArrangement = Arrangement.Center,
-                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
                                     modifier = Modifier.padding(horizontal = 4.dp),
                                 ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Bolt,
+                                        contentDescription = null,
+                                        tint = if (affordable) PosterGoldHighlight else PosterMutedCream,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(2.dp))
                                     Text(
-                                        text = cmd.label.substringBefore(" "),
-                                        style = MaterialTheme.typography.labelSmall,
+                                        text = "${cmd.label} ${cmd.cost.toInt()}",
+                                        fontFamily = OswaldFamily,
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Bold,
                                         color = if (affordable) PosterAgedCream else PosterMutedCream,
                                         maxLines = 1,
-                                    )
-                                    Text(
-                                        text = "${cmd.cost.toInt()} CR",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (affordable) PosterGoldHighlight else PosterMutedCream,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                            }
-                        }
-                    }
-
-                    if (selectedSquadHud != null) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            val activeReady = selectedSquadHud.activeCooldown <= 0f && selectedSquadHud.aliveCount > 0
-                            Button(
-                                onClick = { engine.triggerSquadActive(selectedSquadHud.unitId) },
-                                enabled = activeReady,
-                                shape = MaterialTheme.shapes.small,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = PosterBurntOrange,
-                                    contentColor = PosterAgedCream,
-                                    disabledContainerColor = PosterSlateSurface,
-                                    disabledContentColor = PosterMutedCream,
-                                ),
-                                contentPadding = PaddingValues(horizontal = 10.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("active_ability_button"),
-                            ) {
-                                Icon(Icons.Default.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = if (activeReady) selectedSquadHud.activeName else "${selectedSquadHud.activeCooldown.toInt() + 1}s",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-
-                            val ultReady = selectedSquadHud.ultimateCharge >= 100f && selectedSquadHud.aliveCount > 0
-                            Button(
-                                onClick = { engine.triggerSquadUltimate(selectedSquadHud.unitId) },
-                                enabled = ultReady,
-                                shape = MaterialTheme.shapes.small,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = PosterVermilion,
-                                    contentColor = PosterAgedCream,
-                                    disabledContainerColor = PosterSlateSurface,
-                                    disabledContentColor = PosterMutedCream,
-                                ),
-                                contentPadding = PaddingValues(horizontal = 10.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("ultimate_ability_button"),
-                            ) {
-                                Icon(Icons.Default.MilitaryTech, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = if (ultReady) "ULT: ${selectedSquadHud.ultimateName}" else "ULT ${selectedSquadHud.ultimateCharge.toInt()}%",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
                             }
                         }
                     }
@@ -532,8 +374,8 @@ fun CombatScreen(
             }
         }
 
-        // Brief Theatrical 1977 Chapter Iris Reveal on mission start (tap-to-skip, never pauses engine)
-        if (showChapterIntro) {
+        // Skippable 1977 Silver Screen Episode Title Card + Circular Iris Reveal
+        if (showChapterIntro && snapshot.phase == CombatPhase.ACTIVE) {
             CinematicChapterIntroOverlay(
                 chapterIndex = mission.orderIndex,
                 theaterLabel = mission.theater.label,
@@ -542,11 +384,12 @@ fun CombatScreen(
             )
         }
 
-        // Victory / Defeat After-Action Report Overlay
-        snapshot.outcome?.let { outcome ->
+        // Victory / Defeat Outcome Modal
+        val finalOutcome = snapshot.outcome
+        if (snapshot.phase != CombatPhase.ACTIVE && finalOutcome != null) {
             BattleOutcomeOverlay(
                 mission = mission,
-                outcome = outcome,
+                outcome = finalOutcome,
                 onContinue = onExitBattle,
             )
         }
@@ -554,33 +397,74 @@ fun CombatScreen(
 }
 
 @Composable
-private fun SquadChipItem(
+private fun PosterDeepBadgeColor(label: String) =
+    if (label.contains("DISRUPTED")) PosterSageHighlight.copy(alpha = 0.30f) else PosterVermilion.copy(alpha = 0.25f)
+
+@Composable
+private fun ResourceMeter(
+    label: String,
+    progress: Float,
+    barColor: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier) {
+        Text(
+            text = label,
+            fontFamily = OswaldFamily,
+            fontSize = 9.5.sp,
+            letterSpacing = 0.5.sp,
+            color = PosterAgedCream,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        LinearProgressIndicator(
+            progress = { progress },
+            color = barColor,
+            trackColor = PosterSlateSurface,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp),
+        )
+    }
+}
+
+@Composable
+private fun SquadDeploymentChip(
     squad: SquadHudState,
     isSelected: Boolean,
-    onClick: () -> Unit,
+    canAfford: Boolean,
+    onSelect: () -> Unit,
+    onTriggerAbility: () -> Unit,
 ) {
-    val dead = squad.aliveCount == 0
     val borderColor = when {
-        dead -> PosterSeparatistDanger.copy(alpha = 0.4f)
-        isSelected -> PosterBurntOrange
-        squad.ultimateCharge >= 100f -> PosterGoldHighlight
-        else -> PosterBorderInk
+        isSelected -> PosterGoldHighlight
+        squad.deployStatus == SquadDeployStatus.READY && canAfford -> PosterSteelBlue
+        squad.deployStatus == SquadDeployStatus.DEPLOYED -> PosterSageHighlight.copy(alpha = 0.78f)
+        squad.deployStatus == SquadDeployStatus.TRANSFERRING -> PosterGoldHighlight.copy(alpha = 0.75f)
+        else -> PosterBorderInk.copy(alpha = 0.65f)
     }
+    val statusLine = when (squad.deployStatus) {
+        SquadDeployStatus.READY -> "${squad.deployCost} RES"
+        SquadDeployStatus.DEPLOYED -> "L${(squad.assignedLane ?: 0) + 1} • ${squad.aliveCount}/${squad.totalCount}"
+        SquadDeployStatus.TRANSFERRING -> "→L${(squad.transferringToLane ?: 0) + 1}"
+        SquadDeployStatus.COOLDOWN -> "CD ${squad.redeployCooldownSec.roundToInt()}s"
+    }
+    val canCast = (squad.deployStatus == SquadDeployStatus.DEPLOYED || squad.deployStatus == SquadDeployStatus.TRANSFERRING) && squad.activeCooldown <= 0f
+
     Surface(
-        color = if (isSelected) PosterBurntOrange.copy(alpha = 0.24f) else PosterPanelNavy,
-        border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, borderColor),
-        shape = MaterialTheme.shapes.small,
+        color = if (isSelected) PosterSlateSurface else PosterPanelNavy,
+        border = BorderStroke(if (isSelected) 1.6.dp else 1.dp, borderColor),
+        shape = MaterialTheme.shapes.extraSmall,
         modifier = Modifier
-            .height(48.dp)
-            .clickable(enabled = !dead, onClick = onClick)
+            .width(86.dp)
+            .heightIn(min = 48.dp)
+            .clickable {
+                if (isSelected && canCast) onTriggerAbility() else onSelect()
+            }
             .testTag("squad_chip_${squad.unitId}"),
     ) {
-        Column(
-            verticalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier
-                .padding(horizontal = 8.dp, vertical = 5.dp)
-                .widthIn(min = 64.dp),
-        ) {
+        Column(modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -588,23 +472,44 @@ private fun SquadChipItem(
             ) {
                 Text(
                     text = squad.roleCode,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (dead) PosterMutedCream else if (squad.isLeader) PosterGoldHighlight else PosterAgedCream,
+                    fontFamily = OswaldFamily,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (squad.isLeader) PosterGoldHighlight else PosterAgedCream,
+                    maxLines = 1,
                 )
-                Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "${squad.aliveCount}/${squad.totalCount}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (dead) PosterSeparatistDanger else PosterSteelBlue,
+                    text = statusLine,
+                    fontFamily = OswaldFamily,
+                    fontSize = 9.sp,
+                    color = when (squad.deployStatus) {
+                        SquadDeployStatus.READY -> if (canAfford) PosterIceFlare else PosterSeparatistDanger
+                        SquadDeployStatus.TRANSFERRING -> PosterGoldHighlight
+                        else -> PosterMutedCream
+                    },
+                    maxLines = 1,
                 )
             }
+            Text(
+                text = if (canCast && isSelected) "TAP: ${squad.activeName.take(9)}" else squad.roleSpecialty,
+                fontFamily = OswaldFamily,
+                fontSize = 8.sp,
+                color = if (canCast) PosterGoldHighlight else PosterMutedCream,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(modifier = Modifier.height(3.dp))
             LinearProgressIndicator(
-                progress = { squad.hpFraction },
-                color = if (dead) PosterSeparatistDanger else PosterSageHighlight,
+                progress = { squad.hpFraction.coerceIn(0f, 1f) },
+                color = when (squad.deployStatus) {
+                    SquadDeployStatus.COOLDOWN -> PosterSeparatistDanger
+                    SquadDeployStatus.READY -> PosterElectricCobalt
+                    else -> PosterSageHighlight
+                },
                 trackColor = PosterCharcoalInk,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(4.dp),
+                    .height(3.dp),
             )
         }
     }
@@ -621,14 +526,14 @@ private fun BattleOutcomeOverlay(
         modifier = Modifier
             .fillMaxSize()
             .background(PosterMidnightNavy.copy(alpha = 0.88f))
-            .padding(16.dp)
+            .padding(16.dp),
     ) {
         PosterPanelCard(
             containerColor = PosterCharcoalInk,
             accentBorder = if (outcome.victory) PosterGoldHighlight else PosterVermilion,
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 520.dp)
+                .widthIn(max = 520.dp),
         ) {
             Column(modifier = Modifier.padding(18.dp)) {
                 Text(
@@ -698,7 +603,7 @@ private fun BattleOutcomeOverlay(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(190.dp),
+                        .height(180.dp),
                 ) {
                     items(outcome.unitContributions, key = { it.unitId }) { contrib ->
                         Surface(
@@ -736,9 +641,9 @@ private fun BattleOutcomeOverlay(
                 Spacer(modifier = Modifier.height(12.dp))
                 Button(
                     onClick = onContinue,
-                    shape = MaterialTheme.shapes.small,
+                    shape = MaterialTheme.shapes.extraSmall,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (outcome.victory) PosterBurntOrange else PosterVermilion,
+                        containerColor = if (outcome.victory) PosterAtmosphericBlue else PosterVermilion,
                         contentColor = PosterAgedCream,
                     ),
                     modifier = Modifier

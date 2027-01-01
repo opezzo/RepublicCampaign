@@ -75,12 +75,17 @@ import com.example.ui.components.RepublicStarburstMark
 import com.example.ui.components.WipeStyle
 import com.example.ui.signOutCommand
 import com.example.ui.theme.PosterAgedCream
+import com.example.ui.theme.PosterAtmosphericBlue
+import com.example.ui.theme.PosterBorderInk
 import com.example.ui.theme.PosterBurntOrange
 import com.example.ui.theme.PosterCharcoalInk
 import com.example.ui.theme.PosterCreamRule
+import com.example.ui.theme.PosterElectricCobalt
 import com.example.ui.theme.PosterGoldHighlight
+import com.example.ui.theme.PosterIceFlare
 import com.example.ui.theme.PosterMutedCream
-import com.example.ui.theme.PosterPanelNavy
+import com.example.ui.theme.PosterStarfieldBlack
+import com.example.ui.theme.PosterSteelBlue
 import com.example.ui.theme.PosterVermilion
 import com.example.ui.theme.RepublicCampaignTheme
 import com.google.firebase.Firebase
@@ -210,8 +215,8 @@ private fun AuthenticatedCommandRoot(
                     snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                     topBar = {
                         Surface(
-                            color = PosterCharcoalInk.copy(alpha = 0.96f),
-                            border = BorderStroke(1.dp, PosterCreamRule.copy(alpha = 0.55f)),
+                            color = PosterStarfieldBlack.copy(alpha = 0.96f),
+                            border = BorderStroke(1.dp, PosterBorderInk.copy(alpha = 0.65f)),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Column {
@@ -224,13 +229,13 @@ private fun AuthenticatedCommandRoot(
                                         .padding(horizontal = 14.dp, vertical = 10.dp),
                                 ) {
                                     RepublicStarburstMark(
-                                        color = PosterBurntOrange,
+                                        color = PosterSteelBlue,
                                         modifier = Modifier.size(22.dp),
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = loadedHub?.profile?.callsign?.uppercase() ?: "REPUBLIC COMMAND",
+                                            text = loadedHub?.profile?.callsign?.uppercase() ?: "REPUBLIC COMMANDER",
                                             style = MaterialTheme.typography.titleMedium,
                                             color = PosterAgedCream,
                                         )
@@ -251,15 +256,15 @@ private fun AuthenticatedCommandRoot(
                                         Icon(
                                             imageVector = Icons.AutoMirrored.Filled.Logout,
                                             contentDescription = "Sign out",
-                                            tint = PosterMutedCream,
+                                            tint = PosterIceFlare.copy(alpha = 0.85f),
                                         )
                                     }
                                 }
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(2.dp)
-                                        .background(PosterBurntOrange),
+                                        .height(1.5.dp)
+                                        .background(PosterElectricCobalt),
                                 )
                             }
                         }
@@ -269,11 +274,11 @@ private fun AuthenticatedCommandRoot(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(1.5.dp)
-                                    .background(PosterCreamRule.copy(alpha = 0.65f)),
+                                    .height(1.dp)
+                                    .background(PosterBorderInk.copy(alpha = 0.85f)),
                             )
                             NavigationBar(
-                                containerColor = PosterCharcoalInk,
+                                containerColor = PosterStarfieldBlack,
                                 contentColor = PosterAgedCream,
                             ) {
                                 CommandTab.entries.forEach { tab ->
@@ -296,7 +301,7 @@ private fun AuthenticatedCommandRoot(
                                         colors = NavigationBarItemDefaults.colors(
                                             selectedIconColor = PosterAgedCream,
                                             selectedTextColor = PosterGoldHighlight,
-                                            indicatorColor = PosterBurntOrange,
+                                            indicatorColor = PosterAtmosphericBlue,
                                             unselectedIconColor = PosterMutedCream,
                                             unselectedTextColor = PosterMutedCream,
                                         ),
@@ -375,8 +380,8 @@ private fun AuthenticatedCommandRoot(
                         val tabWipe = when (selectedTab) {
                             CommandTab.CAMPAIGN -> WipeStyle.HORIZONTAL_LEFT
                             CommandTab.FORMATION -> WipeStyle.DIAGONAL_SWEEP
-                            CommandTab.INTEL -> WipeStyle.VERTICAL_DOWN
-                            CommandTab.ARMORY -> WipeStyle.CIRCULAR_IRIS
+                            CommandTab.INTEL -> WipeStyle.CLOCK_WIPE
+                            CommandTab.ARMORY -> WipeStyle.VERTICAL_DOWN
                         }
                         CinematicWipeOverlay(
                             triggerKey = selectedTab,

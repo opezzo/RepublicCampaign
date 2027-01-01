@@ -57,6 +57,28 @@ data class EnemyWaveDef(
     val units: Map<EnemyUnitType, Int>,
 )
 
+enum class ObjectiveType(val label: String) {
+    DESTROY_COMMAND_BASE("Destroy Command Base"),
+    CAPTURE_AND_HOLD("Capture & Hold Installation"),
+    DEFEND_POSITION("Defend Republic Line"),
+    DESTROY_GENERATORS("Destroy Shield Generators"),
+    ELIMINATE_COMMANDER("Eliminate Commander"),
+    ESCORT_CONVOY("Escort Republic Convoy"),
+    CAPTURE_MULTIPLE_POSITIONS("Capture Strategic Relays"),
+}
+
+data class MissionObjectiveConfig(
+    val type: ObjectiveType,
+    val label: String,
+    val enemyBaseHp: Float = 950f,
+    val republicBaseHp: Float = 900f,
+    val targetDurationSec: Float = 60f,
+    val requiredCaptures: Int = 1,
+    val generatorLanes: List<Int> = emptyList(),
+    val relayLanes: List<Int> = emptyList(),
+    val escortLane: Int = 2,
+)
+
 data class MissionDef(
     val id: String,
     val orderIndex: Int,
@@ -73,6 +95,10 @@ data class MissionDef(
     val baseXpReward: Int,
     val initialEnemies: Map<EnemyUnitType, Int>,
     val waves: List<EnemyWaveDef>,
+    val objectiveConfig: MissionObjectiveConfig = MissionObjectiveConfig(
+        type = ObjectiveType.DESTROY_COMMAND_BASE,
+        label = "Destroy Command Base",
+    ),
 )
 
 object CampaignCatalog {
@@ -135,6 +161,13 @@ object CampaignCatalog {
                 EnemyWaveDef(14f, mapOf(EnemyUnitType.B1_DROID to 4, EnemyUnitType.BX_COMMANDO to 2)),
                 EnemyWaveDef(28f, mapOf(EnemyUnitType.B2_SUPER to 2, EnemyUnitType.COMMANDER_TACTICAL to 1)),
             ),
+            objectiveConfig = MissionObjectiveConfig(
+                type = ObjectiveType.DESTROY_COMMAND_BASE,
+                label = "Destroy Separatist Relay Base",
+                enemyBaseHp = 780f,
+                republicBaseHp = 850f,
+                generatorLanes = listOf(2),
+            ),
         ),
         MissionDef(
             id = "m_muunilinst_2",
@@ -154,6 +187,13 @@ object CampaignCatalog {
             waves = listOf(
                 EnemyWaveDef(12f, mapOf(EnemyUnitType.B2_SUPER to 3, EnemyUnitType.DROIDEKA to 1)),
                 EnemyWaveDef(26f, mapOf(EnemyUnitType.BX_COMMANDO to 2, EnemyUnitType.AAT_TANK to 1, EnemyUnitType.COMMANDER_TACTICAL to 1)),
+            ),
+            objectiveConfig = MissionObjectiveConfig(
+                type = ObjectiveType.DEFEND_POSITION,
+                label = "Hold Forward Line (60s)",
+                enemyBaseHp = 980f,
+                republicBaseHp = 900f,
+                targetDurationSec = 60f,
             ),
         ),
         MissionDef(
@@ -175,6 +215,13 @@ object CampaignCatalog {
                 EnemyWaveDef(15f, mapOf(EnemyUnitType.B1_DROID to 4, EnemyUnitType.DROIDEKA to 2, EnemyUnitType.AAT_TANK to 1)),
                 EnemyWaveDef(30f, mapOf(EnemyUnitType.B2_SUPER to 3, EnemyUnitType.COMMANDER_TACTICAL to 1)),
             ),
+            objectiveConfig = MissionObjectiveConfig(
+                type = ObjectiveType.DESTROY_GENERATORS,
+                label = "Destroy 2 Shield Generators",
+                enemyBaseHp = 1100f,
+                republicBaseHp = 950f,
+                generatorLanes = listOf(1, 3),
+            ),
         ),
         MissionDef(
             id = "m_jabiim_1",
@@ -195,6 +242,15 @@ object CampaignCatalog {
                 EnemyWaveDef(14f, mapOf(EnemyUnitType.B2_SUPER to 3, EnemyUnitType.DROIDEKA to 2, EnemyUnitType.AAT_TANK to 1)),
                 EnemyWaveDef(28f, mapOf(EnemyUnitType.BX_COMMANDO to 3, EnemyUnitType.SPIDER_WALKER_BOSS to 1, EnemyUnitType.COMMANDER_TACTICAL to 1)),
             ),
+            objectiveConfig = MissionObjectiveConfig(
+                type = ObjectiveType.CAPTURE_MULTIPLE_POSITIONS,
+                label = "Capture 3 Relay Positions",
+                enemyBaseHp = 1200f,
+                republicBaseHp = 1000f,
+                requiredCaptures = 3,
+                relayLanes = listOf(0, 2, 4),
+                targetDurationSec = 10f,
+            ),
         ),
         MissionDef(
             id = "m_rhenvar_1",
@@ -214,6 +270,13 @@ object CampaignCatalog {
             waves = listOf(
                 EnemyWaveDef(15f, mapOf(EnemyUnitType.B2_SUPER to 3, EnemyUnitType.BX_COMMANDO to 3, EnemyUnitType.AAT_TANK to 1)),
                 EnemyWaveDef(30f, mapOf(EnemyUnitType.DROIDEKA to 2, EnemyUnitType.SPIDER_WALKER_BOSS to 1, EnemyUnitType.COMMANDER_TACTICAL to 1)),
+            ),
+            objectiveConfig = MissionObjectiveConfig(
+                type = ObjectiveType.ELIMINATE_COMMANDER,
+                label = "Eliminate Kalani-X",
+                enemyBaseHp = 1350f,
+                republicBaseHp = 1050f,
+                generatorLanes = listOf(2),
             ),
         ),
     )

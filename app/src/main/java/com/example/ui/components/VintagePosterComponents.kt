@@ -38,24 +38,32 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.example.R
 import com.example.ui.theme.ArchivoBlackFamily
-import com.example.ui.theme.OswaldFamily
+import com.example.ui.theme.BarlowFamily
 import com.example.ui.theme.PosterAgedCream
 import com.example.ui.theme.PosterAtmosphericBlue
 import com.example.ui.theme.PosterBorderInk
 import com.example.ui.theme.PosterBurntOrange
 import com.example.ui.theme.PosterCharcoalInk
 import com.example.ui.theme.PosterCreamRule
+import com.example.ui.theme.PosterElectricCobalt
 import com.example.ui.theme.PosterGoldHighlight
+import com.example.ui.theme.PosterIceFlare
 import com.example.ui.theme.PosterMidnightNavy
 import com.example.ui.theme.PosterMutedCream
 import com.example.ui.theme.PosterPanelNavy
-import com.example.ui.theme.PosterSlateSurface
+import com.example.ui.theme.PosterStarburstCore
+import com.example.ui.theme.PosterStarfieldBlack
 import com.example.ui.theme.PosterSteelBlue
-import com.example.ui.theme.PosterVermilion
 
 enum class PosterHeroMode {
     AUTH_TITLE,
@@ -64,8 +72,8 @@ enum class PosterHeroMode {
 }
 
 /**
- * Generates a compact 96x96 tileable vintage screen-print paper grain texture once per composition
- * so all poster surfaces get authentic 1977 printed texture without per-frame allocation.
+ * Generates a subtle 96x96 tileable oil-on-canvas weave & star-dust texture once per composition
+ * so all Silver Screen Edition surfaces carry authentic hand-painted poster texture.
  */
 @Composable
 fun rememberPosterGrainBrush(): ShaderBrush {
@@ -77,11 +85,11 @@ fun rememberPosterGrainBrush(): ShaderBrush {
             for (x in 0 until size) {
                 seed = seed * 1664525 + 1013904223
                 val n = (seed ushr 24) and 0xFF
-                val fiber = (y * 3 + x) % 23 == 0
+                val weave = (x % 4 == 0 && y % 2 == 0) || (y % 4 == 0 && x % 2 == 0)
                 val argb = when {
-                    n > 226 -> PosterAgedCream.copy(alpha = 0.085f).toArgb()
-                    n < 28 -> Color(0xFF070A10).copy(alpha = 0.16f).toArgb()
-                    fiber -> PosterAgedCream.copy(alpha = 0.04f).toArgb()
+                    n > 236 -> PosterIceFlare.copy(alpha = 0.065f).toArgb()
+                    n < 24 -> PosterStarfieldBlack.copy(alpha = 0.14f).toArgb()
+                    weave -> PosterAgedCream.copy(alpha = 0.022f).toArgb()
                     else -> Color.Transparent.toArgb()
                 }
                 pixels[y * size + x] = argb
@@ -89,6 +97,96 @@ fun rememberPosterGrainBrush(): ShaderBrush {
         }
         val bitmap = android.graphics.Bitmap.createBitmap(pixels, size, size, android.graphics.Bitmap.Config.ARGB_8888)
         ShaderBrush(ImageShader(bitmap.asImageBitmap(), TileMode.Repeated, TileMode.Repeated))
+    }
+}
+
+/**
+ * Reusable hand-painted starfield & cyan 4-point starburst helper echoing the 1977 Silver Screen sky.
+ */
+fun DrawScope.drawPosterStarfield(
+    seedStart: Int = 1977,
+    starCount: Int = 110,
+    flareCount: Int = 6,
+    maxHeightRatio: Float = 1f,
+) {
+    var seed = seedStart
+    fun nextRand(): Float {
+        seed = seed * 1664525 + 1013904223
+        return ((seed ushr 8) and 0xFFFF) / 65535f
+    }
+
+    val hBound = size.height * maxHeightRatio
+    for (i in 0 until starCount) {
+        val sx = nextRand() * size.width
+        val sy = nextRand() * hBound
+        val sr = 0.55f + nextRand() * 1.45f
+        val alpha = 0.22f + nextRand() * 0.68f
+        val color = if (i % 4 == 0) PosterSteelBlue else PosterAgedCream
+        drawCircle(
+            color = color.copy(alpha = alpha),
+            radius = sr,
+            center = Offset(sx, sy),
+        )
+    }
+
+    for (i in 0 until flareCount) {
+        val fx = (0.08f + nextRand() * 0.84f) * size.width
+        val fy = (0.05f + nextRand() * 0.72f) * hBound
+        val radius = 5.dp.toPx() + nextRand() * 9.dp.toPx()
+        drawStarburstFlare(
+            center = Offset(fx, fy),
+            outerRadius = radius,
+            glowColor = if (i % 3 == 0) PosterIceFlare else PosterSteelBlue,
+            coreColor = PosterAgedCream,
+            rays = 4,
+            alpha = 0.65f + nextRand() * 0.30f,
+        )
+    }
+}
+
+/**
+ * Draws a razor-crisp painted starburst flare (4-point cosmic star or 8-point saber flare).
+ */
+fun DrawScope.drawStarburstFlare(
+    center: Offset,
+    outerRadius: Float,
+    glowColor: Color = PosterSteelBlue,
+    coreColor: Color = PosterStarburstCore,
+    rays: Int = 4,
+    alpha: Float = 0.9f,
+) {
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                coreColor.copy(alpha = 0.82f * alpha),
+                glowColor.copy(alpha = 0.42f * alpha),
+                Color.Transparent,
+            ),
+            center = center,
+            radius = outerRadius * 0.92f,
+        ),
+        radius = outerRadius * 0.92f,
+        center = center,
+    )
+
+    val mainSpike = Path()
+    for (i in 0 until rays) {
+        val angleRad = Math.toRadians((i * (360.0 / rays)).toDouble())
+        val isDiagonal = rays == 8 && i % 2 == 1
+        val len = if (isDiagonal) outerRadius * 0.62f else outerRadius
+        val perpRad = angleRad + Math.PI / 2.0
+        val baseHalf = (if (isDiagonal) 0.11f else 0.15f) * outerRadius * 0.45f
+        val cosA = kotlin.math.cos(angleRad).toFloat()
+        val sinA = kotlin.math.sin(angleRad).toFloat()
+        val cosP = kotlin.math.cos(perpRad).toFloat()
+        val sinP = kotlin.math.sin(perpRad).toFloat()
+
+        mainSpike.reset()
+        mainSpike.moveTo(center.x + cosP * baseHalf, center.y + sinP * baseHalf)
+        mainSpike.lineTo(center.x + cosA * len, center.y + sinA * len)
+        mainSpike.lineTo(center.x - cosP * baseHalf, center.y - sinP * baseHalf)
+        mainSpike.close()
+        drawPath(mainSpike, color = coreColor.copy(alpha = alpha))
     }
 }
 
@@ -101,20 +199,33 @@ fun PosterBackdropBox(
     Box(
         modifier = modifier.drawWithCache {
             val bgBrush = Brush.verticalGradient(
-                colors = listOf(
-                    PosterMidnightNavy,
-                    PosterPanelNavy,
-                    PosterCharcoalInk,
-                ),
+                0.0f to PosterStarfieldBlack,
+                0.38f to PosterMidnightNavy,
+                0.78f to Color(0xFF061329),
+                1.0f to PosterStarfieldBlack,
             )
-            val cornerGlow = Brush.radialGradient(
-                colors = listOf(PosterBurntOrange.copy(alpha = 0.14f), Color.Transparent),
-                center = Offset(size.width * 0.85f, size.height * 0.14f),
-                radius = size.maxDimension * 0.65f,
+            val cobaltAura = Brush.radialGradient(
+                colors = listOf(
+                    PosterElectricCobalt.copy(alpha = 0.24f),
+                    PosterAtmosphericBlue.copy(alpha = 0.08f),
+                    Color.Transparent,
+                ),
+                center = Offset(size.width * 0.50f, size.height * 0.18f),
+                radius = size.maxDimension * 0.62f,
+            )
+            val warmHorizon = Brush.radialGradient(
+                colors = listOf(
+                    PosterBurntOrange.copy(alpha = 0.12f),
+                    Color.Transparent,
+                ),
+                center = Offset(size.width * 0.84f, size.height * 0.92f),
+                radius = size.maxDimension * 0.45f,
             )
             onDrawBehind {
                 drawRect(brush = bgBrush)
-                drawRect(brush = cornerGlow)
+                drawRect(brush = cobaltAura)
+                drawRect(brush = warmHorizon)
+                drawPosterStarfield(seedStart = 19770525, starCount = 120, flareCount = 5, maxHeightRatio = 0.92f)
                 drawRect(brush = grainBrush)
             }
         },
@@ -125,33 +236,33 @@ fun PosterBackdropBox(
 @Composable
 fun PosterPanelCard(
     modifier: Modifier = Modifier,
-    accentBorder: Color = PosterCreamRule,
+    accentBorder: Color = PosterBorderInk,
     containerColor: Color = PosterPanelNavy,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val grainBrush = rememberPosterGrainBrush()
     Card(
-        colors = CardDefaults.cardColors(containerColor = containerColor),
-        border = BorderStroke(1.2.dp, accentBorder.copy(alpha = 0.82f)),
+        colors = CardDefaults.cardColors(containerColor = containerColor.copy(alpha = 0.94f)),
+        border = BorderStroke(1.1.dp, accentBorder.copy(alpha = 0.85f)),
         shape = MaterialTheme.shapes.small,
         modifier = modifier,
     ) {
         Box(
             modifier = Modifier.drawWithCache {
-                val topWarm = Brush.horizontalGradient(
+                val topShimmer = Brush.horizontalGradient(
                     colors = listOf(
-                        PosterAtmosphericBlue.copy(alpha = 0.10f),
+                        PosterElectricCobalt.copy(alpha = 0.14f),
                         Color.Transparent,
-                        PosterBurntOrange.copy(alpha = 0.10f),
+                        PosterBurntOrange.copy(alpha = 0.09f),
                     ),
                 )
                 onDrawBehind {
-                    drawRect(brush = topWarm)
+                    drawRect(brush = topShimmer)
                     drawRect(brush = grainBrush)
-                    // Print registration corner marks
+                    // Subtle movie-lithograph corner ticks
                     val tick = 7.dp.toPx()
-                    val stroke = 1.4.dp.toPx()
-                    val markColor = accentBorder.copy(alpha = 0.55f)
+                    val stroke = 1.25.dp.toPx()
+                    val markColor = PosterIceFlare.copy(alpha = 0.42f)
                     drawLine(markColor, Offset(4f, 4f), Offset(4f + tick, 4f), strokeWidth = stroke)
                     drawLine(markColor, Offset(4f, 4f), Offset(4f, 4f + tick), strokeWidth = stroke)
                     drawLine(markColor, Offset(size.width - 4f, size.height - 4f), Offset(size.width - 4f - tick, size.height - 4f), strokeWidth = stroke)
@@ -168,7 +279,7 @@ fun PosterPanelCard(
 fun PosterSectionHeader(
     title: String,
     subtitle: String? = null,
-    accentColor: Color = PosterBurntOrange,
+    accentColor: Color = PosterSteelBlue,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
@@ -190,7 +301,7 @@ fun PosterSectionHeader(
                     .height(1.5.dp)
                     .background(
                         Brush.horizontalGradient(
-                            colors = listOf(accentColor, PosterCreamRule.copy(alpha = 0.3f)),
+                            colors = listOf(accentColor, PosterCreamRule.copy(alpha = 0.18f)),
                         ),
                     ),
             )
@@ -218,7 +329,7 @@ fun RepublicStarburstMark(
         drawCircle(color = color, radius = r, style = Stroke(width = size.minDimension * 0.11f))
         for (i in 0 until 8) {
             val angle = Math.toRadians((i * 45).toDouble())
-            val inner = r * 0.35f
+            val inner = r * 0.34f
             val outer = r * 0.85f
             drawLine(
                 color = color,
@@ -232,156 +343,77 @@ fun RepublicStarburstMark(
 }
 
 /**
- * Custom illustrated 1977 Star Wars theatrical poster composition for hero headers,
- * featuring split atmospheric-blue / vermilion-orange directional lighting,
- * warm cream planetary disk, starfighters, and classic lithograph border framing.
+ * Painted 1977 Silver Screen hero poster banner featuring oil-on-canvas artwork,
+ * smooth starfield-black title vignette, delicate silver hairline frame,
+ * bold stacked white movie lettering, and thin tracked edition billing.
  */
 @Composable
 fun TheatricalHeroPoster(
     mode: PosterHeroMode,
     title: String,
     billingLine: String,
-    yearTag: String = "1977 EDITION",
+    yearTag: String = "SILVER SCREEN EDITION",
     modifier: Modifier = Modifier,
 ) {
     val grainBrush = rememberPosterGrainBrush()
-    val reusablePath = remember { Path() }
+    val imageRes = when (mode) {
+        PosterHeroMode.ORBITAL_FLEET -> R.drawable.img_fleet_silver_1798846890020
+        PosterHeroMode.AUTH_TITLE, PosterHeroMode.CAMPAIGN_WAR -> R.drawable.img_campaign_silver_1798846921868
+    }
+    val previewPainter = if (LocalInspectionMode.current) painterResource(imageRes) else null
 
     Box(
         modifier = modifier
-            .background(PosterCharcoalInk)
-            .padding(4.dp)
+            .background(PosterStarfieldBlack)
     ) {
+        AsyncImage(
+            model = imageRes,
+            contentDescription = title,
+            placeholder = previewPainter,
+            error = previewPainter,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        // Deep black bottom fade for iconic crisp white movie lettering + subtle oil-canvas frame
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
 
-            // Cream outer lithograph margin border
-            drawRect(color = PosterAgedCream, size = size)
-            val pad = 4.dp.toPx()
-            val innerW = (w - pad * 2f).coerceAtLeast(1f)
-            val innerH = (h - pad * 2f).coerceAtLeast(1f)
-
-            // 1977 Poster Sky Gradient: Midnight Navy -> Atmospheric Blue -> Vermilion -> Burnt Orange -> Charcoal Base
             drawRect(
                 brush = Brush.verticalGradient(
-                    0.0f to PosterMidnightNavy,
-                    0.34f to PosterAtmosphericBlue.copy(alpha = 0.88f),
-                    0.62f to PosterVermilion,
-                    0.78f to PosterBurntOrange,
-                    0.90f to PosterCharcoalInk,
-                    1.0f to PosterCharcoalInk,
-                    startY = pad,
-                    endY = pad + innerH,
+                    0.0f to PosterStarfieldBlack.copy(alpha = 0.25f),
+                    0.35f to Color.Transparent,
+                    0.62f to PosterStarfieldBlack.copy(alpha = 0.55f),
+                    0.86f to PosterStarfieldBlack.copy(alpha = 0.94f),
+                    1.0f to PosterStarfieldBlack,
+                    startY = 0f,
+                    endY = h,
                 ),
-                topLeft = Offset(pad, pad),
-                size = Size(innerW, innerH),
             )
+            drawRect(brush = grainBrush)
 
-            // Iconic Warm Aged Cream Planetary Sphere / Moon Disk (upper right)
-            val moonR = innerH * 0.29f
-            val moonCenter = Offset(pad + innerW * 0.74f, pad + innerH * 0.30f)
-            drawCircle(color = PosterAgedCream, radius = moonR, center = moonCenter)
-            drawCircle(
-                color = PosterAtmosphericBlue.copy(alpha = 0.88f),
-                radius = moonR * 0.24f,
-                center = Offset(moonCenter.x + moonR * 0.22f, moonCenter.y - moonR * 0.25f),
-            )
-            drawLine(
-                color = PosterCharcoalInk.copy(alpha = 0.32f),
-                start = Offset(moonCenter.x - moonR * 0.92f, moonCenter.y + moonR * 0.14f),
-                end = Offset(moonCenter.x + moonR * 0.92f, moonCenter.y + moonR * 0.14f),
-                strokeWidth = 2.dp.toPx(),
-            )
-
-            // Distant starfighters banking past the moon disk
-            drawMiniPosterStarfighter(
-                center = Offset(moonCenter.x + moonR * 0.48f, moonCenter.y + moonR * 0.26f),
-                scale = innerH * 0.0028f,
-                path = reusablePath,
-            )
-            drawMiniPosterStarfighter(
-                center = Offset(pad + innerW * 0.18f, pad + innerH * 0.22f),
-                scale = innerH * 0.0020f,
-                path = reusablePath,
-            )
-
-            when (mode) {
-                PosterHeroMode.AUTH_TITLE, PosterHeroMode.CAMPAIGN_WAR -> {
-                    drawPosterSplitLitCloneTrooper(
-                        centerX = pad + innerW * 0.48f,
-                        bottomY = pad + innerH * 0.79f,
-                        scale = innerH * 0.0033f,
-                        path = reusablePath,
-                    )
-                    // Secondary Jedi silhouette blade accent on left flank
-                    val saberStart = Offset(pad + innerW * 0.14f, pad + innerH * 0.66f)
-                    val saberTip = Offset(pad + innerW * 0.31f, pad + innerH * 0.26f)
-                    drawLine(
-                        color = PosterSteelBlue.copy(alpha = 0.65f),
-                        start = saberStart,
-                        end = saberTip,
-                        strokeWidth = 6.dp.toPx(),
-                        cap = StrokeCap.Round,
-                    )
-                    drawLine(
-                        color = PosterAgedCream,
-                        start = saberStart,
-                        end = saberTip,
-                        strokeWidth = 2.dp.toPx(),
-                        cap = StrokeCap.Round,
-                    )
-                }
-                PosterHeroMode.ORBITAL_FLEET -> {
-                    drawPosterVenatorFlagship(
-                        center = Offset(pad + innerW * 0.48f, pad + innerH * 0.52f),
-                        scale = innerH * 0.0040f,
-                        path = reusablePath,
-                    )
-                }
-            }
-
-            // Dark ink lower theater plaque band for crisp title contrast
+            // Subtle cobalt rim vignette + silver hairline movie-poster border
             drawRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(Color.Transparent, PosterCharcoalInk.copy(alpha = 0.94f), PosterCharcoalInk),
-                    startY = pad + innerH * 0.62f,
-                    endY = pad + innerH * 0.86f,
-                ),
-                topLeft = Offset(pad, pad + innerH * 0.62f),
-                size = Size(innerW, innerH * 0.38f),
-            )
-
-            // Printed grain texture + fold crease line
-            drawRect(brush = grainBrush, topLeft = Offset(pad, pad), size = Size(innerW, innerH))
-            drawLine(
-                color = PosterAgedCream.copy(alpha = 0.08f),
-                start = Offset(pad, pad + innerH * 0.5f),
-                end = Offset(pad + innerW, pad + innerH * 0.5f),
-                strokeWidth = 1.dp.toPx(),
-            )
-            // Inner cream hairline frame
-            drawRect(
-                color = PosterAgedCream.copy(alpha = 0.45f),
-                topLeft = Offset(pad + 3.dp.toPx(), pad + 3.dp.toPx()),
-                size = Size(innerW - 6.dp.toPx(), innerH - 6.dp.toPx()),
+                color = PosterSteelBlue.copy(alpha = 0.36f),
+                topLeft = Offset(6.dp.toPx(), 6.dp.toPx()),
+                size = Size(w - 12.dp.toPx(), h - 12.dp.toPx()),
                 style = Stroke(width = 1.dp.toPx()),
             )
         }
 
-        // Stacked 1977 Theatrical Display Typography Billing
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Bottom,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
         ) {
             Text(
                 text = title.uppercase(),
                 fontFamily = ArchivoBlackFamily,
-                fontSize = if (mode == PosterHeroMode.AUTH_TITLE) 26.sp else 20.sp,
-                lineHeight = if (mode == PosterHeroMode.AUTH_TITLE) 28.sp else 22.sp,
+                fontSize = if (mode == PosterHeroMode.AUTH_TITLE) 26.sp else 21.sp,
+                lineHeight = if (mode == PosterHeroMode.AUTH_TITLE) 28.sp else 23.sp,
                 letterSpacing = 1.6.sp,
                 color = PosterAgedCream,
                 textAlign = TextAlign.Center,
@@ -389,187 +421,23 @@ fun TheatricalHeroPoster(
             Spacer(modifier = Modifier.height(3.dp))
             Text(
                 text = billingLine.uppercase(),
-                fontFamily = OswaldFamily,
-                fontSize = 11.5.sp,
-                letterSpacing = 1.4.sp,
-                color = PosterGoldHighlight,
+                fontFamily = BarlowFamily,
+                fontWeight = FontWeight.Light,
+                fontSize = 11.sp,
+                letterSpacing = 2.6.sp,
+                color = PosterIceFlare,
                 textAlign = TextAlign.Center,
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = yearTag,
-                fontFamily = OswaldFamily,
-                fontSize = 10.sp,
-                letterSpacing = 1.8.sp,
-                color = PosterMutedCream,
+                text = yearTag.uppercase(),
+                fontFamily = BarlowFamily,
+                fontWeight = FontWeight.Normal,
+                fontSize = 9.5.sp,
+                letterSpacing = 2.2.sp,
+                color = PosterGoldHighlight,
                 textAlign = TextAlign.Center,
             )
         }
     }
-}
-
-private fun DrawScope.drawMiniPosterStarfighter(
-    center: Offset,
-    scale: Float,
-    path: Path,
-) {
-    // Bold angular starfighter silhouette
-    path.reset()
-    path.moveTo(center.x - 16f * scale, center.y - 10f * scale)
-    path.lineTo(center.x - 4f * scale, center.y - 4f * scale)
-    path.lineTo(center.x + 14f * scale, center.y - 14f * scale)
-    path.lineTo(center.x + 6f * scale, center.y + 4f * scale)
-    path.lineTo(center.x + 16f * scale, center.y + 12f * scale)
-    path.lineTo(center.x - 10f * scale, center.y + 8f * scale)
-    path.close()
-    drawPath(path, color = PosterCharcoalInk)
-    drawCircle(color = PosterBurntOrange, radius = 2.4f * scale, center = center)
-}
-
-private fun DrawScope.drawPosterSplitLitCloneTrooper(
-    centerX: Float,
-    bottomY: Float,
-    scale: Float,
-    path: Path,
-) {
-    val h = 155f * scale
-    val w = 135f * scale
-    val topY = bottomY - h
-
-    // Broad armored shoulders (midnight navy left, vermilion rim right)
-    path.reset()
-    path.moveTo(centerX - w * 0.92f, bottomY)
-    path.lineTo(centerX - w * 0.62f, topY + h * 0.60f)
-    path.lineTo(centerX, topY + h * 0.54f)
-    path.lineTo(centerX, bottomY)
-    path.close()
-    drawPath(path, color = PosterMidnightNavy)
-
-    path.reset()
-    path.moveTo(centerX, topY + h * 0.54f)
-    path.lineTo(centerX + w * 0.62f, topY + h * 0.60f)
-    path.lineTo(centerX + w * 0.92f, bottomY)
-    path.lineTo(centerX, bottomY)
-    path.close()
-    drawPath(path, color = PosterCharcoalInk)
-
-    // Dramatic vermilion/burnt-orange rim highlight on right shoulder
-    path.reset()
-    path.moveTo(centerX + w * 0.38f, topY + h * 0.57f)
-    path.lineTo(centerX + w * 0.62f, topY + h * 0.60f)
-    path.lineTo(centerX + w * 0.86f, bottomY)
-    path.lineTo(centerX + w * 0.64f, bottomY)
-    path.close()
-    drawPath(path, color = PosterVermilion)
-
-    // Cool atmospheric blue left shoulder rim
-    path.reset()
-    path.moveTo(centerX - w * 0.62f, topY + h * 0.60f)
-    path.lineTo(centerX - w * 0.42f, topY + h * 0.57f)
-    path.lineTo(centerX - w * 0.64f, bottomY)
-    path.lineTo(centerX - w * 0.84f, bottomY)
-    path.close()
-    drawPath(path, color = PosterAtmosphericBlue)
-
-    // Phase I Clone Helmet Dome — Left Side (Atmospheric Blue shadow plane)
-    path.reset()
-    path.moveTo(centerX, topY)
-    path.lineTo(centerX - w * 0.34f, topY + h * 0.14f)
-    path.lineTo(centerX - w * 0.40f, topY + h * 0.52f)
-    path.lineTo(centerX, topY + h * 0.58f)
-    path.close()
-    drawPath(path, color = PosterAtmosphericBlue)
-
-    // Phase I Clone Helmet Dome — Right Side (Burnt Orange / Vermilion rim-lit)
-    path.reset()
-    path.moveTo(centerX, topY)
-    path.lineTo(centerX + w * 0.34f, topY + h * 0.14f)
-    path.lineTo(centerX + w * 0.40f, topY + h * 0.52f)
-    path.lineTo(centerX, topY + h * 0.58f)
-    path.close()
-    drawPath(path, color = PosterVermilion)
-
-    // Helmet Upper Fin Crest in Warm Aged Cream
-    path.reset()
-    path.moveTo(centerX - w * 0.05f, topY - h * 0.07f)
-    path.lineTo(centerX + w * 0.05f, topY - h * 0.07f)
-    path.lineTo(centerX + w * 0.07f, topY + h * 0.22f)
-    path.lineTo(centerX - w * 0.07f, topY + h * 0.22f)
-    path.close()
-    drawPath(path, color = PosterAgedCream)
-
-    // Iconic Charcoal Ink T-Visor & Cheek Shadow Planes
-    path.reset()
-    path.moveTo(centerX - w * 0.28f, topY + h * 0.26f)
-    path.lineTo(centerX + w * 0.28f, topY + h * 0.26f)
-    path.lineTo(centerX + w * 0.25f, topY + h * 0.34f)
-    path.lineTo(centerX + w * 0.05f, topY + h * 0.34f)
-    path.lineTo(centerX + w * 0.05f, topY + h * 0.54f)
-    path.lineTo(centerX - w * 0.05f, topY + h * 0.54f)
-    path.lineTo(centerX - w * 0.05f, topY + h * 0.34f)
-    path.lineTo(centerX - w * 0.25f, topY + h * 0.34f)
-    path.close()
-    drawPath(path, color = PosterCharcoalInk)
-
-    // Cream cheek brow highlights (just like the graphic light catch on the 1977 helmet)
-    drawLine(
-        color = PosterAgedCream,
-        start = Offset(centerX - w * 0.26f, topY + h * 0.24f),
-        end = Offset(centerX + w * 0.26f, topY + h * 0.24f),
-        strokeWidth = 2.5f * scale,
-    )
-    drawLine(
-        color = PosterAgedCream,
-        start = Offset(centerX - w * 0.14f, topY + h * 0.45f),
-        end = Offset(centerX - w * 0.08f, topY + h * 0.45f),
-        strokeWidth = 2.5f * scale,
-    )
-    drawLine(
-        color = PosterBurntOrange,
-        start = Offset(centerX + w * 0.08f, topY + h * 0.45f),
-        end = Offset(centerX + w * 0.16f, topY + h * 0.45f),
-        strokeWidth = 2.5f * scale,
-    )
-}
-
-private fun DrawScope.drawPosterVenatorFlagship(
-    center: Offset,
-    scale: Float,
-    path: Path,
-) {
-    // Sweeping Venator Star Destroyer dagger wedge in split atmospheric blue & burnt-orange lighting
-    path.reset()
-    path.moveTo(center.x - 115f * scale, center.y + 18f * scale)
-    path.lineTo(center.x + 125f * scale, center.y - 26f * scale)
-    path.lineTo(center.x - 52f * scale, center.y - 52f * scale)
-    path.close()
-    drawPath(path, color = PosterAtmosphericBlue)
-
-    path.reset()
-    path.moveTo(center.x - 115f * scale, center.y + 18f * scale)
-    path.lineTo(center.x + 125f * scale, center.y - 26f * scale)
-    path.lineTo(center.x - 35f * scale, center.y + 42f * scale)
-    path.close()
-    drawPath(path, color = PosterCharcoalInk)
-
-    // Classic Republic dorsal vermilion stripe
-    path.reset()
-    path.moveTo(center.x - 50f * scale, center.y + 2f * scale)
-    path.lineTo(center.x + 88f * scale, center.y - 22f * scale)
-    path.lineTo(center.x - 42f * scale, center.y - 14f * scale)
-    path.close()
-    drawPath(path, color = PosterVermilion)
-
-    // Twin command bridges
-    drawRect(
-        color = PosterAgedCream,
-        topLeft = Offset(center.x - 55f * scale, center.y - 34f * scale),
-        size = Size(16f * scale, 18f * scale),
-    )
-    // Thruster glow
-    drawCircle(
-        color = PosterBurntOrange,
-        radius = 8f * scale,
-        center = Offset(center.x - 102f * scale, center.y + 16f * scale),
-    )
 }

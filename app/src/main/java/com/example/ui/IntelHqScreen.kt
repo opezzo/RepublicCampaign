@@ -188,10 +188,10 @@ fun IntelHqScreen(
                     Spacer(modifier = Modifier.height(10.dp))
                     Button(
                         onClick = { onToggleRecon(intelDoc) },
-                        shape = MaterialTheme.shapes.small,
+                        shape = MaterialTheme.shapes.extraSmall,
                         border = BorderStroke(1.dp, if (intelDoc.assignedRecon) PosterSageHighlight else PosterBorderInk),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (intelDoc.assignedRecon) PosterBurntOrange else PosterSlateSurface,
+                            containerColor = if (intelDoc.assignedRecon) PosterAtmosphericBlue else PosterSlateSurface,
                             contentColor = PosterAgedCream,
                         ),
                         modifier = Modifier

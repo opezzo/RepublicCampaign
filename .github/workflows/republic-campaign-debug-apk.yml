@@ -1,4 +1,4 @@
-name: Republic Campaign Debug APK
+name: Republic Commander Debug APK
 
 on:
   push:
@@ -187,7 +187,7 @@ jobs:
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Republic-Campaign-Debug-APK
+          name: Republic-Commander-Debug-APK
           path: ${{ steps.verify_apk.outputs.apk_path }}
           retention-days: 14
           if-no-files-found: error

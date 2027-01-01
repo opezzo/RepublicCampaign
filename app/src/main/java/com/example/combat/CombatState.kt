@@ -3,16 +3,24 @@ package com.example.combat
 import com.example.domain.EnemyCommanderPersonality
 import com.example.domain.EnemyUnitType
 import com.example.domain.MissionDef
+import com.example.domain.ObjectiveType
 import com.example.domain.SilhouetteStyle
 import com.example.domain.StatBreakdown
 import com.example.domain.UnitRole
 import com.example.domain.UnitTemplate
 
-enum class TacticalOrder(val label: String) {
-    ADVANCE("ADVANCE"),
-    HOLD("HOLD"),
-    FLANK("FLANK"),
-    FOCUS("FOCUS"),
+const val LANE_COUNT = 5
+
+fun laneCenterX(laneIndex: Int): Float {
+    val clamped = laneIndex.coerceIn(0, LANE_COUNT - 1)
+    return (clamped + 0.5f) / LANE_COUNT.toFloat()
+}
+
+enum class TacticalOrder(val label: String, val shortCode: String) {
+    ADVANCE("ADVANCE", "ADV"),
+    HOLD("HOLD", "HLD"),
+    FLANK("FLANK", "FLK"),
+    FOCUS("FOCUS", "FOC"),
 }
 
 enum class StrategicCommand(val label: String, val cost: Float) {
@@ -35,73 +43,22 @@ enum class CombatPhase {
     DEFEAT,
 }
 
-enum class RewardKind(
-    val shortLabel: String,
-    val floatingLabel: String,
-    val durationSec: Float,
-) {
-    ABILITY_CHARGE("ABILITY+", "+ABILITY CHARGE", 9.0f),
-    FIRE_RATE_BOOST("RAPID FIRE", "+FIRE RATE", 10.0f),
-    DAMAGE_BOOST("OVERCHARGE", "+30% DMG", 10.0f),
-    DEFENSIVE_BOOST("SHIELD+", "+DEFENSE", 10.0f),
-    COMMAND_RESERVE_BOOST("CMD SURGE", "+CMD RESERVE", 9.0f),
+enum class SquadDeployStatus {
+    READY,
+    DEPLOYED,
+    TRANSFERRING,
+    COOLDOWN,
 }
 
-data class ActiveBuffHudState(
-    val kind: RewardKind,
-    val remainingSec: Float,
-    val durationSec: Float,
-)
-
-enum class ObstacleKind(
-    val label: String,
-    val specialistHint: String,
-    val collisionDamage: Float,
-) {
-    REINFORCED_BARRICADE("BARRICADE", "NEED HEAVY", 24f),
-    ENERGY_BARRIER("ENERGY WALL", "NEED EMP", 26f),
-    ARMORED_BLOCKADE("ARMOR BLOCK", "NEED ANTI-ARMOR", 30f),
-    ELEVATED_EMPLACEMENT("TURRET NEST", "NEED SNIPER/AT", 22f),
-    DENSE_DEFENSIVE_NEST("BUNKER NEST", "NEED BREACH", 25f),
+enum class DefensiveStructureKind(val label: String) {
+    COMMAND_BASE("ENEMY BASE"),
+    REPUBLIC_BASE("REP BASE"),
+    SHIELD_GENERATOR("SHIELD GEN"),
+    TURRET_NEST("TURRET"),
+    FORWARD_BUNKER("BUNKER"),
+    CAPTURE_RELAY("RELAY"),
+    ESCORT_CONVOY("CONVOY"),
 }
-
-enum class RouteLaneType(val label: String) {
-    SAFE_CORRIDOR("CLEAR"),
-    SPECIALIST_BREACH("BREACH"),
-    HIGH_RISK_CACHE("RISK+BOOST"),
-    EXPOSED_FLANK("FLANK"),
-}
-
-data class BattlefieldRewardVisual(
-    val id: String,
-    val kind: RewardKind,
-    val x: Float,
-    val y: Float,
-    val pulsePhase: Float,
-)
-
-data class BattlefieldObstacleVisual(
-    val id: String,
-    val kind: ObstacleKind,
-    val x: Float,
-    val y: Float,
-    val halfWidth: Float,
-    val hpFraction: Float,
-    val isDisabled: Boolean,
-    val wrongUnitWarningTimer: Float,
-    val specialistHint: String,
-)
-
-data class RouteSegmentVisual(
-    val yStart: Float,
-    val yEnd: Float,
-    val leftType: RouteLaneType,
-    val centerType: RouteLaneType,
-    val rightType: RouteLaneType,
-    val leftNote: String,
-    val centerNote: String,
-    val rightNote: String,
-)
 
 data class DeployedSquadSpec(
     val unitId: String,
@@ -121,6 +78,12 @@ data class SquadHudState(
     val label: String,
     val roleCode: String,
     val isLeader: Boolean,
+    val deployCost: Int,
+    val deployStatus: SquadDeployStatus,
+    val assignedLane: Int?,
+    val transferringToLane: Int?,
+    val transferProgress: Float,
+    val redeployCooldownSec: Float,
     val aliveCount: Int,
     val totalCount: Int,
     val hpFraction: Float,
@@ -131,6 +94,52 @@ data class SquadHudState(
     val activeMaxCooldown: Float,
     val ultimateName: String,
     val ultimateCharge: Float,
+    val roleSpecialty: String,
+)
+
+data class LaneSnapshot(
+    val laneIndex: Int,
+    val frontlineY: Float,
+    val republicStrength: Float,
+    val enemyStrength: Float,
+    val republicUnitCount: Int,
+    val enemyUnitCount: Int,
+    val activeOrder: TacticalOrder,
+    val isUnderAttack: Boolean,
+    val transferIncomingCount: Int,
+    val transferOutgoingCount: Int,
+    val hasEnemyStructure: Boolean,
+    val hasShieldGenerator: Boolean,
+    val hasRelay: Boolean,
+    val relayOwner: Float, // -1f enemy, 0f neutral, +1f republic
+    val strategicTag: String,
+)
+
+data class StructureVisual(
+    val id: String,
+    val kind: DefensiveStructureKind,
+    val laneIndex: Int,
+    val isFriendly: Boolean,
+    val x: Float,
+    val y: Float,
+    val hpFraction: Float,
+    val shieldFraction: Float,
+    val isDisabled: Boolean,
+    val isFocusedTarget: Boolean,
+    val captureProgress: Float, // -1 enemy .. +1 republic
+    val label: String,
+)
+
+data class TransferIndicatorVisual(
+    val squadUnitId: String,
+    val label: String,
+    val fromLane: Int,
+    val toLane: Int,
+    val fromX: Float,
+    val fromY: Float,
+    val toX: Float,
+    val toY: Float,
+    val progress: Float,
 )
 
 data class CombatUnitVisual(
@@ -139,6 +148,8 @@ data class CombatUnitVisual(
     val isFriendly: Boolean,
     val isLeader: Boolean,
     val isEnemyCommander: Boolean,
+    val isTransferring: Boolean,
+    val laneIndex: Int,
     val silhouette: SilhouetteStyle,
     val enemyType: EnemyUnitType?,
     val role: UnitRole?,
@@ -188,6 +199,16 @@ data class FloatingTextVisual(
     val isFriendlyHeal: Boolean,
 )
 
+data class ObjectiveHudState(
+    val type: ObjectiveType,
+    val label: String,
+    val progressFraction: Float,
+    val secondaryStatus: String,
+    val timeRemainingSec: Float?,
+    val republicBaseHpFraction: Float,
+    val enemyBaseHpFraction: Float,
+)
+
 data class UnitContributionSummary(
     val unitId: String,
     val unitName: String,
@@ -216,16 +237,16 @@ data class CombatSnapshot(
     val mission: MissionDef,
     val phase: CombatPhase,
     val elapsedSec: Float,
-    val scrollDistance: Float,
-    val sectorProgress: Float,
-    val advanceSpeed: Float,
-    val formationOffsetX: Float,
-    val cameraSwayX: Float,
-    val screenShake: Float,
+    val deploymentResource: Float,
+    val maxDeploymentResource: Float,
+    val deploymentRegenPerSec: Float,
     val commandReserve: Float,
     val maxCommandReserve: Float,
+    val screenShake: Float,
     val gunshipFlyoverProgress: Float,
     val selectedSquadId: String?,
+    val selectedLaneIndex: Int,
+    val focusedTargetId: String?,
     val enemyTactic: EnemyTacticMode,
     val enemyCommanderPersonality: EnemyCommanderPersonality,
     val enemyCommanderAlive: Boolean,
@@ -237,12 +258,12 @@ data class CombatSnapshot(
     val enemyTotalCount: Int,
     val defensiveWallActiveSec: Float,
     val precisionVolleyActiveSec: Float,
-    val activeBuffs: List<ActiveBuffHudState>,
+    val objective: ObjectiveHudState,
+    val lanes: List<LaneSnapshot>,
+    val structures: List<StructureVisual>,
+    val transfers: List<TransferIndicatorVisual>,
     val squadHudStates: List<SquadHudState>,
     val units: List<CombatUnitVisual>,
-    val rewards: List<BattlefieldRewardVisual>,
-    val obstacles: List<BattlefieldObstacleVisual>,
-    val routeChoices: List<RouteSegmentVisual>,
     val projectiles: List<CombatProjectileVisual>,
     val slashes: List<CombatSlashVisual>,
     val explosions: List<CombatExplosionVisual>,

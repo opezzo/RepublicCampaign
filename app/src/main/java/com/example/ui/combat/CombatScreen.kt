@@ -24,6 +24,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
@@ -35,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,6 +61,7 @@ import com.example.combat.SquadHudState
 import com.example.combat.StrategicCommand
 import com.example.combat.TacticalOrder
 import com.example.domain.MissionDef
+import com.example.ui.audio.TacticalAudioManager
 import com.example.ui.components.CinematicChapterIntroOverlay
 import com.example.ui.components.PosterPanelCard
 import com.example.ui.theme.OswaldFamily
@@ -92,7 +97,15 @@ fun CombatScreen(
         onExitBattle()
     }
 
-    val engine = remember(mission.id, deployedSquads) {
+    val context = LocalContext.current
+    val audio = remember(context) { TacticalAudioManager(context) }
+    var isMuted by remember(audio) { mutableStateOf(audio.isMuted) }
+    DisposableEffect(audio) {
+        onDispose { audio.release() }
+    }
+
+    // Key strictly on mission.id so live Firestore syncs can never reset an active battle mid-match
+    val engine = remember(mission.id) {
         CombatEngine(
             mission = mission,
             deployedSquads = deployedSquads,
@@ -115,6 +128,7 @@ fun CombatScreen(
             snapshot = next
             if (next.phase != CombatPhase.ACTIVE && next.outcome != null && !outcomeDispatched) {
                 outcomeDispatched = true
+                if (next.outcome.victory) audio.playVictory() else audio.playDefeat()
                 onOutcomeRecorded(next.outcome)
             }
         }
@@ -183,6 +197,16 @@ fun CombatScreen(
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
                             )
                         }
+                        IconButton(
+                            onClick = { isMuted = audio.toggleMute() },
+                            modifier = Modifier.testTag("combat_audio_toggle"),
+                        ) {
+                            Icon(
+                                imageVector = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                                contentDescription = if (isMuted) "Unmute tactical audio" else "Mute tactical audio",
+                                tint = if (isMuted) PosterMutedCream else PosterIceFlare,
+                            )
+                        }
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     LinearProgressIndicator(
@@ -204,8 +228,16 @@ fun CombatScreen(
             ) {
                 CombatCanvas(
                     snapshot = snapshot,
-                    onLaneTap = { lane -> engine.onLaneTapped(lane) },
-                    onFocusTargetTap = { targetId -> engine.setFocusTarget(targetId) },
+                    onLaneTap = { lane ->
+                        val handled = engine.onLaneTapped(lane)
+                        snapshot = engine.buildSnapshot()
+                        if (handled) audio.playDeploy() else audio.playAlert()
+                    },
+                    onFocusTargetTap = { targetId ->
+                        engine.setFocusTarget(targetId)
+                        snapshot = engine.buildSnapshot()
+                        audio.playOrder()
+                    },
                 )
 
                 // Floating tactical guidance / status pill
@@ -283,10 +315,80 @@ fun CombatScreen(
                                 squad = squad,
                                 isSelected = squad.unitId == snapshot.selectedSquadId,
                                 canAfford = snapshot.deploymentResource >= squad.deployCost,
-                                onSelect = { engine.selectSquad(squad.unitId) },
-                                onTriggerAbility = { engine.triggerSquadActive(squad.unitId) },
+                                onSelect = {
+                                    engine.selectSquad(squad.unitId)
+                                    snapshot = engine.buildSnapshot()
+                                },
+                                onTriggerAbility = {
+                                    val cast = engine.triggerSquadActive(squad.unitId)
+                                    snapshot = engine.buildSnapshot()
+                                    if (cast) audio.playAbility()
+                                },
                                 modifier = Modifier.weight(1f),
                             )
+                        }
+                    }
+
+                    // Contextual Ultimate & Retreat action row when a deployed/transferring squad is selected
+                    if (selectedSquad != null && (selectedSquad.deployStatus == SquadDeployStatus.DEPLOYED || selectedSquad.deployStatus == SquadDeployStatus.TRANSFERRING)) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            val ultReady = selectedSquad.ultimateCharge >= 100f
+                            Surface(
+                                color = if (ultReady) PosterGoldHighlight.copy(alpha = 0.25f) else PosterPanelNavy,
+                                border = BorderStroke(1.dp, if (ultReady) PosterGoldHighlight else PosterBorderInk.copy(alpha = 0.65f)),
+                                shape = MaterialTheme.shapes.extraSmall,
+                                modifier = Modifier
+                                    .weight(1.6f)
+                                    .height(48.dp)
+                                    .clickable(enabled = ultReady) {
+                                        if (engine.triggerSquadUltimate(selectedSquad.unitId)) {
+                                            audio.playUltimate()
+                                        }
+                                        snapshot = engine.buildSnapshot()
+                                    }
+                                    .testTag("squad_ultimate_button"),
+                            ) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp)) {
+                                    Text(
+                                        text = if (ultReady) "ULT: ${selectedSquad.ultimateName.uppercase()}" else "ULTIMATE ${selectedSquad.ultimateCharge.roundToInt()}%",
+                                        fontFamily = OswaldFamily,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (ultReady) PosterGoldHighlight else PosterMutedCream,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            Surface(
+                                color = PosterVermilion.copy(alpha = 0.22f),
+                                border = BorderStroke(1.dp, PosterVermilion.copy(alpha = 0.78f)),
+                                shape = MaterialTheme.shapes.extraSmall,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .clickable {
+                                        if (engine.recallSquad(selectedSquad.unitId)) {
+                                            audio.playOrder()
+                                        }
+                                        snapshot = engine.buildSnapshot()
+                                    }
+                                    .testTag("squad_retreat_button"),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = "RETREAT",
+                                        fontFamily = OswaldFamily,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = PosterAgedCream,
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -306,7 +408,11 @@ fun CombatScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
-                                    .clickable { engine.issueOrder(order) }
+                                    .clickable {
+                                        engine.issueOrder(order)
+                                        snapshot = engine.buildSnapshot()
+                                        audio.playOrder()
+                                    }
                                     .testTag("order_${order.name.lowercase()}"),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
@@ -340,7 +446,10 @@ fun CombatScreen(
                                     .weight(1f)
                                     .height(48.dp)
                                     .clickable(enabled = affordable) {
-                                        engine.triggerStrategicCommand(cmd, snapshot.selectedLaneIndex)
+                                        if (engine.triggerStrategicCommand(cmd, snapshot.selectedLaneIndex)) {
+                                            audio.playUltimate()
+                                        }
+                                        snapshot = engine.buildSnapshot()
                                     }
                                     .testTag("cmd_${cmd.name.lowercase()}"),
                             ) {

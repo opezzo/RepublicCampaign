@@ -255,10 +255,10 @@ fun CinematicChapterIntroOverlay(
     var visible by remember { mutableStateOf(true) }
 
     LaunchedEffect(chapterIndex, missionTitle) {
-        delay(1050)
+        delay(750)
         irisProgress.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 580, easing = FastOutSlowInEasing),
+            animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
         )
         visible = false
         onFinished()

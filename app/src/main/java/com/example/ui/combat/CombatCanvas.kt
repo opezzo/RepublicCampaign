@@ -4,7 +4,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -29,6 +31,7 @@ import com.example.combat.CombatSnapshot
 import com.example.combat.CombatUnitVisual
 import com.example.combat.DefensiveStructureKind
 import com.example.combat.LANE_COUNT
+import com.example.combat.SquadDeployStatus
 import com.example.combat.StructureVisual
 import com.example.combat.sprite.SpriteRegistry
 import com.example.domain.TheaterEnvironment
@@ -86,16 +89,30 @@ fun CombatCanvas(
     val reusablePath = remember { Path() }
     val dashedEffect = remember { PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f) }
 
+    val latestSnapshot by rememberUpdatedState(snapshot)
+    val latestOnLaneTap by rememberUpdatedState(onLaneTap)
+    val latestOnFocusTargetTap by rememberUpdatedState(onFocusTargetTap)
+
     Canvas(
         modifier = modifier
             .fillMaxSize()
-            .pointerInput(snapshot.units, snapshot.structures) {
+            .pointerInput(Unit) {
                 detectTapGestures { tapOffset ->
+                    val snap = latestSnapshot
                     val w = size.width.toFloat().coerceAtLeast(1f)
                     val h = size.height.toFloat().coerceAtLeast(1f)
+                    val laneIndex = ((tapOffset.x / w) * LANE_COUNT).toInt().coerceIn(0, LANE_COUNT - 1)
 
-                    // First check direct tap on an enemy unit or enemy structure to lock FOCUS
-                    val hitEnemy = snapshot.units
+                    // Critical fix: when a READY squad is selected, tapping ANY of the five lanes
+                    // immediately deploys that squad instead of letting an enemy hitbox swallow the tap.
+                    val selectedSquad = snap.squadHudStates.firstOrNull { it.unitId == snap.selectedSquadId }
+                    if (selectedSquad?.deployStatus == SquadDeployStatus.READY) {
+                        latestOnLaneTap(laneIndex)
+                        return@detectTapGestures
+                    }
+
+                    // Otherwise allow direct tap on an enemy unit or enemy structure to lock FOCUS target
+                    val hitEnemy = snap.units
                         .filter { !it.isFriendly }
                         .minByOrNull { unit ->
                             val pos = worldToScreen(unit.x, unit.y, w, h)
@@ -104,12 +121,12 @@ fun CombatCanvas(
                     if (hitEnemy != null) {
                         val pos = worldToScreen(hitEnemy.x, hitEnemy.y, w, h)
                         if (hypot(pos.x - tapOffset.x, pos.y - tapOffset.y) < 34f * density) {
-                            onFocusTargetTap(hitEnemy.id)
+                            latestOnFocusTargetTap(hitEnemy.id)
                             return@detectTapGestures
                         }
                     }
 
-                    val hitStruct = snapshot.structures
+                    val hitStruct = snap.structures
                         .filter { !it.isFriendly && it.kind != DefensiveStructureKind.CAPTURE_RELAY }
                         .minByOrNull { s ->
                             val pos = worldToScreen(s.x, s.y, w, h)
@@ -118,14 +135,13 @@ fun CombatCanvas(
                     if (hitStruct != null) {
                         val pos = worldToScreen(hitStruct.x, hitStruct.y, w, h)
                         if (hypot(pos.x - tapOffset.x, pos.y - tapOffset.y) < 42f * density) {
-                            onFocusTargetTap(hitStruct.id)
+                            latestOnFocusTargetTap(hitStruct.id)
                             return@detectTapGestures
                         }
                     }
 
-                    // Otherwise route tap straight to that vertical lane (deploy or transfer!)
-                    val laneIndex = ((tapOffset.x / w) * LANE_COUNT).toInt().coerceIn(0, LANE_COUNT - 1)
-                    onLaneTap(laneIndex)
+                    // Fallback: route tap straight to that vertical lane (transfer or lane select)
+                    latestOnLaneTap(laneIndex)
                 }
             }
     ) {

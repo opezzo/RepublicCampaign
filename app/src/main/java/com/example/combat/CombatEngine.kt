@@ -267,8 +267,41 @@ class CombatEngine(
             )
         }
         runtime.activeCount = count
+        recalculateLaneMetrics(0f)
         addFloatingText("DEPLOY L${lane + 1}", baseX, baseY + 0.04f, isCrit = false, isFriendlyHeal = true)
         setAlert("${runtime.spec.template.callsign.uppercase()} DEPLOYED → LANE ${lane + 1}")
+        return true
+    }
+
+    /**
+     * Intentionally retreats a deployed or transferring squad off the battlefield back into
+     * reserve cooldown so the commander can redeploy it to a critical lane later.
+     * Healthy squads return faster than heavily damaged squads.
+     */
+    fun recallSquad(unitId: String): Boolean {
+        if (phase != CombatPhase.ACTIVE) return false
+        val runtime = squadRuntimes.firstOrNull { it.spec.unitId == unitId } ?: return false
+        if (runtime.status != SquadDeployStatus.DEPLOYED && runtime.status != SquadDeployStatus.TRANSFERRING) return false
+        val living = troopers.filter { it.alive && it.squadRuntime.spec.unitId == unitId }
+        val avgHpFrac = if (living.isNotEmpty()) {
+            living.map { (it.hp / it.maxHp).coerceIn(0f, 1f) }.average().toFloat()
+        } else {
+            0f
+        }
+        living.forEach {
+            it.anim.triggerLocomotion(CharacterAnimState.RETREAT)
+            it.alive = false
+        }
+        troopers.removeAll { it.squadRuntime.spec.unitId == unitId }
+        runtime.activeCount = 0
+        runtime.assignedLane = null
+        runtime.transferringFromLane = null
+        runtime.transferringToLane = null
+        runtime.transferElapsedSec = 0f
+        runtime.status = SquadDeployStatus.COOLDOWN
+        runtime.redeployCooldownSec = (10f - avgHpFrac * 6.5f).coerceIn(3.5f, 10f)
+        recalculateLaneMetrics(0f)
+        setAlert("${runtime.spec.template.callsign.uppercase()} RETREATED (${runtime.redeployCooldownSec.roundToInt()}s)")
         return true
     }
 
@@ -430,6 +463,106 @@ class CombatEngine(
         return true
     }
 
+    /**
+     * Executes a squad or leader's Ultimate Ability once ultimateCharge reaches 100%,
+     * triggering ULTIMATE_ABILITY animations and role-specific battlefield impact.
+     */
+    fun triggerSquadUltimate(unitId: String): Boolean {
+        if (phase != CombatPhase.ACTIVE) return false
+        val runtime = squadRuntimes.firstOrNull { it.spec.unitId == unitId } ?: return false
+        if (runtime.status != SquadDeployStatus.DEPLOYED && runtime.status != SquadDeployStatus.TRANSFERRING) return false
+        if (runtime.ultimateCharge < 100f) {
+            setAlert("ULTIMATE ${runtime.ultimateCharge.roundToInt()}% CHARGED")
+            return false
+        }
+        val living = troopers.filter { it.alive && it.squadRuntime.spec.unitId == unitId }
+        if (living.isEmpty()) return false
+
+        living.forEach { it.anim.triggerUltimateAbility() }
+        val lane = runtime.assignedLane ?: living.first().laneIndex
+        val lead = living.first()
+        val laneX = laneCenterX(lane)
+        val rankScale = 1f + (runtime.spec.ultimateRank - 1) * 0.18f
+        val ult = runtime.spec.template.ultimate
+        val powerDmg = runtime.spec.stats.attackDamage * ult.baseMultiplier * rankScale
+        val isJedi = runtime.spec.template.role == UnitRole.JEDI_GENERAL
+
+        when (runtime.spec.template.role) {
+            UnitRole.JEDI_GENERAL -> {
+                // Force/Saber Tempest sweeping lane + surrounding threats and restoring shields
+                enemies.filter { it.alive && (it.laneIndex == lane || abs(it.x - laneX) < 0.22f) }.forEach {
+                    applyDamageToEnemy(it, powerDmg, armorPen = 0.65f, sourceSquad = runtime, isCrit = true)
+                    it.empStunSec = it.empStunSec.coerceAtLeast(1.6f)
+                }
+                troopers.filter { it.alive }.forEach {
+                    it.shield = (it.shield + it.maxShield * 0.45f + 28f).coerceAtMost(it.maxShield.coerceAtLeast(60f))
+                }
+                slashes.add(SlashRuntime(lead.x, lead.y + 0.08f, 0.20f, isJedi = true, isGunship = false))
+                explosions.add(ExplosionRuntime(laneX, lead.y + 0.14f, 0.16f, isEmp = true))
+            }
+            UnitRole.CLONE_COMMANDER -> {
+                // Command Doctrine: rapid fire + shield surge + bonus Command Reserve
+                commandReserve = (commandReserve + 28f * rankScale).coerceAtMost(maxCommandReserve)
+                squadRuntimes.filter { it.status == SquadDeployStatus.DEPLOYED || it.status == SquadDeployStatus.TRANSFERRING }.forEach {
+                    it.buffRapidFireSec = maxOf(it.buffRapidFireSec, 7f)
+                    it.buffShieldSec = maxOf(it.buffShieldSec, 7f)
+                }
+                troopers.filter { it.alive }.forEach {
+                    it.shield = (it.shield + 45f * rankScale).coerceAtMost(it.maxShield.coerceAtLeast(60f))
+                    addImpactVfx(it.x, it.y, PixelVfxKind.SHIELD_IMPACT, isFriendly = true)
+                }
+            }
+            UnitRole.ARF_RECON -> {
+                // Orbital EMP Lock: strips shields & stuns lane enemies and structures
+                enemies.filter { it.alive && (it.laneIndex == lane || abs(it.x - laneX) < 0.18f) }.forEach {
+                    it.shield = 0f
+                    it.empStunSec = 4.0f
+                    applyDamageToEnemy(it, powerDmg * 0.85f, armorPen = 0.55f, sourceSquad = runtime, isCrit = true)
+                    runtime.supportScore += 42f
+                }
+                structures.filter { it.alive && !it.isFriendly && it.laneIndex == lane }.forEach {
+                    it.shield = 0f
+                    it.disabledSec = 6.5f
+                    applyDamageToStructure(it, powerDmg * 0.7f, sourceSquad = runtime)
+                }
+                explosions.add(ExplosionRuntime(laneX, 0.55f, 0.18f, isEmp = true))
+            }
+            UnitRole.SHOCK_TROOPER -> {
+                // Crimson Phalanx: heavy shield wall across allies + knockback blast
+                defensiveWallActiveSec = maxOf(defensiveWallActiveSec, 8f)
+                living.forEach {
+                    it.shield = it.maxShield.coerceAtLeast(100f)
+                    addImpactVfx(it.x, it.y, PixelVfxKind.SHIELD_IMPACT, isFriendly = true)
+                }
+                enemies.filter { it.alive && it.laneIndex == lane }.forEach {
+                    applyDamageToEnemy(it, powerDmg * 0.9f, armorPen = 0.35f, sourceSquad = runtime, isCrit = true)
+                    it.y = (it.y + 0.08f).coerceAtMost(0.92f)
+                }
+            }
+            else -> {
+                // Offensive barrage / missile rain / zero-miss precision storm
+                val laneEnemies = enemies.filter { it.alive && it.laneIndex == lane }
+                if (laneEnemies.isNotEmpty()) {
+                    laneEnemies.forEach {
+                        applyDamageToEnemy(it, powerDmg, armorPen = 0.55f, sourceSquad = runtime, isCrit = true)
+                        explosions.add(ExplosionRuntime(it.x, it.y, 0.09f, isEmp = false))
+                    }
+                } else {
+                    findPriorityEnemyStructureInLane(lane)?.let {
+                        applyDamageToStructure(it, powerDmg * 1.25f, sourceSquad = runtime)
+                        explosions.add(ExplosionRuntime(it.x, it.y, 0.13f, isEmp = false))
+                    }
+                }
+                slashes.add(SlashRuntime(laneX, lead.y + 0.12f, 0.14f, isJedi = isJedi, isGunship = runtime.spec.template.role == UnitRole.ANTI_ARMOR))
+            }
+        }
+        runtime.ultimateCharge = 0f
+        screenShake = maxOf(screenShake, 0.32f)
+        addFloatingText(ult.name.uppercase().take(12), lead.x, lead.y + 0.06f, isCrit = true, isFriendlyHeal = false)
+        setAlert("${ult.name.uppercase()} UNLEASHED!")
+        return true
+    }
+
     fun triggerStrategicCommand(command: StrategicCommand, targetLane: Int = selectedLaneIndex): Boolean {
         if (phase != CombatPhase.ACTIVE) return false
         if (commandReserve < command.cost) {
@@ -503,6 +636,7 @@ class CombatEngine(
         updateSquadStatesAndTransfers(dt)
         updateTroopers(dt)
         updateEnemyAIAndMovement(dt)
+        applyLaneUnitSeparation(dt)
         updateStructures(dt)
         updateProjectiles(dt)
         updateVisualEffects(dt)
@@ -512,6 +646,53 @@ class CombatEngine(
         evaluateObjectivesAndOutcome()
 
         return buildSnapshot()
+    }
+
+    /**
+     * Gentle horizontal separation keeping multiple friendly or enemy units inside a single
+     * lane visually readable without overriding lane boundaries or tactical movement.
+     */
+    private fun applyLaneUnitSeparation(dt: Float) {
+        val minSpacing = 0.036f
+        val push = (dt * 2.4f).coerceAtMost(0.4f)
+
+        val liveTroopers = troopers.filter { it.alive && !it.isTransferring }
+        for (i in 0 until liveTroopers.size) {
+            for (j in i + 1 until liveTroopers.size) {
+                val a = liveTroopers[i]
+                val b = liveTroopers[j]
+                if (a.laneIndex != b.laneIndex) continue
+                val dy = abs(a.y - b.y)
+                val dx = b.x - a.x
+                if (dy < 0.032f && abs(dx) < minSpacing) {
+                    val sign = if (dx >= 0f) 1f else -1f
+                    val delta = (minSpacing - abs(dx)) * 0.5f * push * sign
+                    val laneLeft = (a.laneIndex.toFloat() / LANE_COUNT) + 0.025f
+                    val laneRight = ((a.laneIndex + 1).toFloat() / LANE_COUNT) - 0.025f
+                    a.x = (a.x - delta).coerceIn(laneLeft, laneRight)
+                    b.x = (b.x + delta).coerceIn(laneLeft, laneRight)
+                }
+            }
+        }
+
+        val liveEnemies = enemies.filter { it.alive }
+        for (i in 0 until liveEnemies.size) {
+            for (j in i + 1 until liveEnemies.size) {
+                val a = liveEnemies[i]
+                val b = liveEnemies[j]
+                if (a.laneIndex != b.laneIndex) continue
+                val dy = abs(a.y - b.y)
+                val dx = b.x - a.x
+                if (dy < 0.036f && abs(dx) < minSpacing) {
+                    val sign = if (dx >= 0f) 1f else -1f
+                    val delta = (minSpacing - abs(dx)) * 0.5f * push * sign
+                    val laneLeft = (a.laneIndex.toFloat() / LANE_COUNT) + 0.025f
+                    val laneRight = ((a.laneIndex + 1).toFloat() / LANE_COUNT) - 0.025f
+                    a.x = (a.x - delta).coerceIn(laneLeft, laneRight)
+                    b.x = (b.x + delta).coerceIn(laneLeft, laneRight)
+                }
+            }
+        }
     }
 
     private fun updateSquadStatesAndTransfers(dt: Float) {
@@ -687,8 +868,8 @@ class CombatEngine(
         val rateBoost = (if (runtime.buffRapidFireSec > 0f) 1.42f else 1f) * (if (precisionVolleyActiveSec > 0f) 1.30f else 1f)
         trooper.attackCooldown = (runtime.spec.template.attackIntervalSec / rateBoost).coerceAtLeast(0.28f)
 
-        val focusBonus = if (focusedTargetId == target.id) 1.18f else 1f
-        val orderBonus = if (runtime.order == TacticalOrder.ADVANCE) 1.10f else 1f
+        val focusBonus = if (focusedTargetId == target.id) 1.22f else 1f
+        val orderBonus = if (runtime.order == TacticalOrder.ADVANCE) 1.14f else 1f
         val specialistBonus = when {
             runtime.spec.template.role == UnitRole.ANTI_ARMOR && (target.type == EnemyUnitType.AAT_TANK || target.type == EnemyUnitType.SPIDER_WALKER_BOSS) -> 1.85f
             runtime.spec.template.role == UnitRole.HEAVY && target.type == EnemyUnitType.B1_DROID -> 1.35f
@@ -697,7 +878,7 @@ class CombatEngine(
             else -> 1f
         }
         val dmg = runtime.spec.stats.attackDamage * 0.72f * (1f + charismaAura) * focusBonus * orderBonus * specialistBonus
-        val hitChance = (runtime.spec.stats.accuracy + intelBonusAccuracy + if (focusedTargetId == target.id) 0.10f else 0f).coerceAtMost(0.99f)
+        val hitChance = (runtime.spec.stats.accuracy + intelBonusAccuracy + if (focusedTargetId == target.id) 0.12f else 0f).coerceAtMost(0.99f)
         trooper.anim.updateDirectionFromVector(target.x - trooper.x, target.y - trooper.y)
         trooper.anim.triggerAttack(withMuzzleFlash = !runtime.spec.template.isMeleeCapable)
         if (random.nextFloat() > hitChance) {
@@ -705,7 +886,7 @@ class CombatEngine(
             return
         }
 
-        val isCrit = random.nextFloat() < (runtime.spec.stats.critChance + if (runtime.order == TacticalOrder.FLANK) 0.12f else 0f)
+        val isCrit = random.nextFloat() < (runtime.spec.stats.critChance + if (runtime.order == TacticalOrder.FLANK) 0.16f else 0f)
         val finalDmg = if (isCrit) dmg * 1.45f else dmg
 
         if (runtime.spec.template.isMeleeCapable && hypot(target.x - trooper.x, target.y - trooper.y) < 0.16f) {
@@ -1047,7 +1228,7 @@ class CombatEngine(
 
     private fun applyDamageToTrooper(trooper: TrooperRuntime, rawDamage: Float) {
         if (!trooper.alive) return
-        val orderMitigation = if (trooper.squadRuntime.order == TacticalOrder.HOLD) 0.78f else 1f
+        val orderMitigation = if (trooper.squadRuntime.order == TacticalOrder.HOLD) 0.72f else 1f
         val wallMitigation = if (defensiveWallActiveSec > 0f) 0.65f else 1f
         val transferExposure = if (trooper.isTransferring) 1.22f else 1f
         var dmg = rawDamage * orderMitigation * wallMitigation * transferExposure
@@ -1577,5 +1758,15 @@ class CombatEngine(
 
     internal fun advanceElapsedForTest(seconds: Float) {
         elapsedSec += seconds.coerceAtLeast(0f)
+    }
+
+    internal fun setUltimateChargeForTest(unitId: String, charge: Float) {
+        squadRuntimes.firstOrNull { it.spec.unitId == unitId }?.let {
+            it.ultimateCharge = charge.coerceIn(0f, 100f)
+        }
+    }
+
+    internal fun setCommandReserveForTest(value: Float) {
+        commandReserve = value.coerceIn(0f, maxCommandReserve)
     }
 }

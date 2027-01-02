@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Flight
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Map
@@ -68,6 +70,7 @@ import com.example.ui.CampaignViewModel
 import com.example.ui.IntelHqScreen
 import com.example.ui.RosterScreen
 import com.example.ui.UiState
+import com.example.ui.audio.TacticalAudioManager
 import com.example.ui.combat.CombatScreen
 import com.example.ui.components.CinematicWipeOverlay
 import com.example.ui.components.PosterBackdropBox
@@ -181,9 +184,26 @@ private fun AuthenticatedCommandRoot(
         }
     }
 
+    val audioManager = remember(context) { TacticalAudioManager(context) }
+    var isMuted by remember(audioManager) { mutableStateOf(audioManager.isMuted) }
+    DisposableEffect(audioManager) {
+        onDispose { audioManager.release() }
+    }
+
+    LaunchedEffect(Unit) {
+        val interruptedId = TacticalAudioManager.consumeInterruptedMission(context)
+        if (interruptedId != null) {
+            snackbarHostState.showSnackbar("Previous battle interrupted — ready to redeploy.")
+        }
+    }
+
     val loadedHub = (hubUiState as? UiState.Success)?.data
     val runningMission = activeMission
     val inCombat = runningMission != null && loadedHub != null
+
+    LaunchedEffect(runningMission?.id) {
+        TacticalAudioManager.saveActiveMission(context, runningMission?.id)
+    }
 
     var selectedTab by rememberSaveable { mutableStateOf(CommandTab.CAMPAIGN) }
 
@@ -191,7 +211,7 @@ private fun AuthenticatedCommandRoot(
         if (inCombat) {
             val mission = runningMission!!
             val hub = loadedHub!!
-            val deployedSpecs = remember(hub.deployedSquads, hub.deployedLeaders) {
+            val deployedSpecs = remember(mission.id) {
                 viewModel.buildDeploymentSpecs(hub)
             }
             val intelDoc = hub.intel[mission.commanderId]
@@ -202,8 +222,12 @@ private fun AuthenticatedCommandRoot(
                 deployedSquads = deployedSpecs,
                 orbitalWingRank = hub.profile.orbitalWingRank.toInt(),
                 intelBonusAccuracy = intelBonus,
-                onExitBattle = { viewModel.exitBattle() },
+                onExitBattle = {
+                    TacticalAudioManager.saveActiveMission(context, null)
+                    viewModel.exitBattle()
+                },
                 onOutcomeRecorded = { outcome ->
+                    TacticalAudioManager.saveActiveMission(context, null)
                     viewModel.recordBattleOutcome(mission, outcome)
                 },
             )
@@ -247,6 +271,16 @@ private fun AuthenticatedCommandRoot(
                                             },
                                             style = MaterialTheme.typography.labelSmall,
                                             color = PosterGoldHighlight,
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { isMuted = audioManager.toggleMute() },
+                                        modifier = Modifier.testTag("audio_mute_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                                            contentDescription = if (isMuted) "Unmute tactical audio" else "Mute tactical audio",
+                                            tint = if (isMuted) PosterMutedCream else PosterIceFlare.copy(alpha = 0.85f),
                                         )
                                     }
                                     IconButton(

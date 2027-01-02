@@ -182,8 +182,7 @@ class CombatAndProgressionTest {
             buildSquadSpec("heavy_z6", 1, level = 12),
             buildSquadSpec("anti_armor_plx", 2, level = 12),
             buildSquadSpec("arc_fordo", 3, level = 12),
-            buildSquadSpec("shock_coruscant", 4, level = 12),
-            buildSquadSpec("leader_clone_rex", 0, level = 12),
+            buildSquadSpec("leader_clone_rex", 4, level = 12),
         )
         val mission = CampaignCatalog.missions.first()
         val victoryEngine = CombatEngine(mission, squads, orbitalWingRank = 3, intelBonusAccuracy = 0.08f)
@@ -196,7 +195,7 @@ class CombatAndProgressionTest {
             victoryEngine.setDeploymentResourceForTest(100f)
             victoryEngine.deploySquadToLane("unit_arc_fordo", 1)
             victoryEngine.deploySquadToLane("unit_anti_armor_plx", 3)
-            victoryEngine.deploySquadToLane("unit_shock_coruscant", 4)
+            victoryEngine.deploySquadToLane("unit_leader_clone_rex", 4)
             snap = victoryEngine.step(0.05f)
             if (snap.phase != CombatPhase.ACTIVE) break
         }
@@ -232,12 +231,9 @@ class CombatAndProgressionTest {
         assertEquals(CombatPhase.VICTORY, genEngine.step(0.04f).phase)
 
         // 2. DEFEND_POSITION mission (Muunilinst 2)
-        val defMission = CampaignCatalog.missions[1].copy(
-            objectiveConfig = MissionObjectiveConfig(
-                type = ObjectiveType.DEFEND_POSITION,
-                label = "Test Hold",
-                targetDurationSec = 4f,
-            ),
+        val baseDefMission = CampaignCatalog.missions[1]
+        val defMission = baseDefMission.copy(
+            objective = baseDefMission.objective.copy(targetDurationSec = 4f),
         )
         val defEngine = CombatEngine(defMission, squads, orbitalWingRank = 1, intelBonusAccuracy = 0f)
         for (i in 0 until 100) {

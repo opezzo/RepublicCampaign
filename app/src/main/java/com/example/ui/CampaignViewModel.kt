@@ -14,6 +14,7 @@ import com.example.data.UnitProgressionDoc
 import com.example.domain.AbilityDef
 import com.example.domain.AttributeBlock
 import com.example.domain.CampaignCatalog
+import com.example.domain.DeploymentConfig
 import com.example.domain.MissionDef
 import com.example.domain.ProgressionRules
 import com.example.domain.StatBreakdown
@@ -53,13 +54,21 @@ data class CampaignHubState(
 ) {
     val deployedSquads: List<ResolvedUnit>
         get() = units
-            .filter { it.template.category == UnitCategory.SQUAD && it.doc.deployedSlot in 0L..5L }
+            .filter { it.template.category == UnitCategory.SQUAD && it.doc.deployedSlot.toInt() in DeploymentConfig.SQUAD_SLOT_RANGE }
             .sortedBy { it.doc.deployedSlot }
+            .take(DeploymentConfig.MAX_DEPLOYED_SQUADS)
 
     val deployedLeaders: List<ResolvedUnit>
         get() = units
-            .filter { it.template.category == UnitCategory.LEADER && it.doc.deployedSlot in 6L..7L }
+            .filter { it.template.category == UnitCategory.LEADER && it.doc.deployedSlot.toInt() == DeploymentConfig.LEADER_SLOT }
             .sortedBy { it.doc.deployedSlot }
+            .take(DeploymentConfig.MAX_DEPLOYED_LEADERS)
+
+    val reserveGroundUnits: List<ResolvedUnit>
+        get() {
+            val activeIds = (deployedSquads + deployedLeaders).map { it.doc.id }.toSet()
+            return units.filter { it.template.category != UnitCategory.SHIP && it.doc.id !in activeIds }
+        }
 
     val ships: List<ResolvedUnit>
         get() = units.filter { it.template.category == UnitCategory.SHIP }
@@ -178,7 +187,8 @@ class CampaignViewModel(
     }
 
     fun buildDeploymentSpecs(state: CampaignHubState): List<DeployedSquadSpec> {
-        val deployed = state.deployedSquads.take(6) + state.deployedLeaders.take(2)
+        val deployed = state.deployedSquads.take(DeploymentConfig.MAX_DEPLOYED_SQUADS) +
+            state.deployedLeaders.take(DeploymentConfig.MAX_DEPLOYED_LEADERS)
         return deployed.map { resolved ->
             DeployedSquadSpec(
                 unitId = resolved.doc.id,
@@ -240,16 +250,16 @@ class CampaignViewModel(
             } else {
                 val targetSlot = if (unit.template.category == UnitCategory.SQUAD) {
                     val used = state.deployedSquads.map { it.doc.deployedSlot.toInt() }.toSet()
-                    (0..5).firstOrNull { it !in used }
+                    DeploymentConfig.nextAvailableSquadSlot(used)
                 } else {
                     val used = state.deployedLeaders.map { it.doc.deployedSlot.toInt() }.toSet()
-                    (6..7).firstOrNull { it !in used }
+                    DeploymentConfig.nextAvailableLeaderSlot(used)
                 }
                 if (targetSlot == null) {
                     val capMsg = if (unit.template.category == UnitCategory.SQUAD) {
-                        "Maximum 6 Clone Squads can be deployed. Bench one first."
+                        "Maximum ${DeploymentConfig.MAX_DEPLOYED_SQUADS} Clone Squads can be deployed. Bench one first."
                     } else {
-                        "Maximum 2 Leaders can be deployed. Bench one first."
+                        "Maximum ${DeploymentConfig.MAX_DEPLOYED_LEADERS} Leader can be deployed. Bench one first."
                     }
                     _statusMessage.value = capMsg
                     return@launch
@@ -340,13 +350,13 @@ class CampaignViewModel(
         val autoSlot = when (template.category) {
             UnitCategory.SQUAD -> {
                 val used = state.deployedSquads.map { it.doc.deployedSlot.toInt() }.toSet()
-                (0..5).firstOrNull { it !in used } ?: -1
+                DeploymentConfig.nextAvailableSquadSlot(used) ?: DeploymentConfig.UNASSIGNED_SLOT
             }
             UnitCategory.LEADER -> {
                 val used = state.deployedLeaders.map { it.doc.deployedSlot.toInt() }.toSet()
-                (6..7).firstOrNull { it !in used } ?: -1
+                DeploymentConfig.nextAvailableLeaderSlot(used) ?: DeploymentConfig.UNASSIGNED_SLOT
             }
-            UnitCategory.SHIP -> -1
+            UnitCategory.SHIP -> DeploymentConfig.UNASSIGNED_SLOT
         }
         viewModelScope.launch {
             repository.recruitUnit(template, state.profile.credits, autoSlot.toLong())

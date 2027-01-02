@@ -34,7 +34,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.domain.CampaignCatalog
+import com.example.domain.DeploymentConfig
 import com.example.domain.MissionDef
+import com.example.domain.MissionResolver
 import com.example.ui.components.PosterHeroMode
 import com.example.ui.components.PosterPanelCard
 import com.example.ui.components.PosterSectionHeader
@@ -81,7 +83,7 @@ fun CampaignScreen(
                 Column(modifier = Modifier.padding(14.dp)) {
                     PosterSectionHeader(
                         title = "Formation Readiness",
-                        subtitle = "Deploy up to 6 squads and 2 commanders across active theaters.",
+                        subtitle = "Deploy up to ${DeploymentConfig.MAX_DEPLOYED_SQUADS} squads and ${DeploymentConfig.MAX_DEPLOYED_LEADERS} leader across active theaters.",
                         accentColor = PosterGoldHighlight,
                     )
                     Spacer(modifier = Modifier.height(10.dp))
@@ -91,13 +93,13 @@ fun CampaignScreen(
                     ) {
                         ReadinessChip(
                             label = "SQUADS",
-                            value = "${hubState.deployedSquads.size}/6",
+                            value = "${hubState.deployedSquads.size}/${DeploymentConfig.MAX_DEPLOYED_SQUADS}",
                             accent = PosterSteelBlue,
                             modifier = Modifier.weight(1f),
                         )
                         ReadinessChip(
-                            label = "LEADERS",
-                            value = "${hubState.deployedLeaders.size}/2",
+                            label = "LEADER",
+                            value = "${hubState.deployedLeaders.size}/${DeploymentConfig.MAX_DEPLOYED_LEADERS}",
                             accent = PosterGoldHighlight,
                             modifier = Modifier.weight(1f),
                         )
@@ -112,10 +114,10 @@ fun CampaignScreen(
             }
         }
 
+        val completedIds = hubState.missions.filterValues { it.completed }.keys
         items(CampaignCatalog.missions, key = { it.id }) { mission ->
             val progress = hubState.missions[mission.id]
-            val prereqMet = mission.prerequisiteMissionId == null ||
-                (hubState.missions[mission.prerequisiteMissionId]?.completed == true)
+            val prereqMet = MissionResolver.isMissionUnlocked(mission, completedIds)
             val commander = CampaignCatalog.commanderById(mission.commanderId)
             val intel = hubState.intel[mission.commanderId]
 
@@ -171,11 +173,13 @@ private fun MissionCard(
 ) {
     val theaterColor = Color(mission.theater.accentHex)
     val chapterNumeral = when (mission.orderIndex) {
-        1 -> "CHAPTER I"
-        2 -> "CHAPTER II"
-        3 -> "CHAPTER III"
-        4 -> "CHAPTER IV"
-        else -> "CHAPTER V"
+        1 -> "OP I"
+        2 -> "OP II"
+        3 -> "OP III"
+        4 -> "OP IV"
+        5 -> "OP V"
+        6 -> "OP VI"
+        else -> "OP VII"
     }
 
     PosterPanelCard(
@@ -232,6 +236,13 @@ private fun MissionCard(
                 text = mission.objectiveSummary,
                 style = MaterialTheme.typography.bodySmall,
                 color = PosterMutedCream,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "OBJECTIVE: ${mission.objective.label.uppercase()}",
+                fontFamily = OswaldFamily,
+                style = MaterialTheme.typography.labelSmall,
+                color = PosterSteelBlue,
             )
 
             Spacer(modifier = Modifier.height(8.dp))

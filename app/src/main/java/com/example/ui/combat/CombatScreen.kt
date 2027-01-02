@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -274,19 +273,19 @@ fun CombatScreen(
 
                     Spacer(modifier = Modifier.height(6.dp))
 
-                    // Squad & Leader Deployment Bar (6 squads + up to 2 leaders)
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        contentPadding = PaddingValues(horizontal = 2.dp),
+                    // Locked 4 Squad + 1 Leader Active Deployment Bar (all 5 slots visible simultaneously)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        items(snapshot.squadHudStates, key = { it.unitId }) { squad ->
+                        for (squad in snapshot.squadHudStates) {
                             SquadDeploymentChip(
                                 squad = squad,
                                 isSelected = squad.unitId == snapshot.selectedSquadId,
                                 canAfford = snapshot.deploymentResource >= squad.deployCost,
                                 onSelect = { engine.selectSquad(squad.unitId) },
                                 onTriggerAbility = { engine.triggerSquadActive(squad.unitId) },
+                                modifier = Modifier.weight(1f),
                             )
                         }
                     }
@@ -436,35 +435,36 @@ private fun SquadDeploymentChip(
     canAfford: Boolean,
     onSelect: () -> Unit,
     onTriggerAbility: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val borderColor = when {
         isSelected -> PosterGoldHighlight
+        squad.isLeader && squad.deployStatus == SquadDeployStatus.READY && canAfford -> PosterGoldHighlight.copy(alpha = 0.78f)
         squad.deployStatus == SquadDeployStatus.READY && canAfford -> PosterSteelBlue
         squad.deployStatus == SquadDeployStatus.DEPLOYED -> PosterSageHighlight.copy(alpha = 0.78f)
         squad.deployStatus == SquadDeployStatus.TRANSFERRING -> PosterGoldHighlight.copy(alpha = 0.75f)
         else -> PosterBorderInk.copy(alpha = 0.65f)
     }
     val statusLine = when (squad.deployStatus) {
-        SquadDeployStatus.READY -> "${squad.deployCost} RES"
-        SquadDeployStatus.DEPLOYED -> "L${(squad.assignedLane ?: 0) + 1} • ${squad.aliveCount}/${squad.totalCount}"
+        SquadDeployStatus.READY -> "${squad.deployCost}"
+        SquadDeployStatus.DEPLOYED -> "L${(squad.assignedLane ?: 0) + 1}"
         SquadDeployStatus.TRANSFERRING -> "→L${(squad.transferringToLane ?: 0) + 1}"
-        SquadDeployStatus.COOLDOWN -> "CD ${squad.redeployCooldownSec.roundToInt()}s"
+        SquadDeployStatus.COOLDOWN -> "${squad.redeployCooldownSec.roundToInt()}s"
     }
     val canCast = (squad.deployStatus == SquadDeployStatus.DEPLOYED || squad.deployStatus == SquadDeployStatus.TRANSFERRING) && squad.activeCooldown <= 0f
 
     Surface(
-        color = if (isSelected) PosterSlateSurface else PosterPanelNavy,
+        color = if (isSelected) PosterSlateSurface else if (squad.isLeader) PosterMidnightNavy else PosterPanelNavy,
         border = BorderStroke(if (isSelected) 1.6.dp else 1.dp, borderColor),
         shape = MaterialTheme.shapes.extraSmall,
-        modifier = Modifier
-            .width(86.dp)
+        modifier = modifier
             .heightIn(min = 48.dp)
             .clickable {
                 if (isSelected && canCast) onTriggerAbility() else onSelect()
             }
             .testTag("squad_chip_${squad.unitId}"),
     ) {
-        Column(modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 4.dp, vertical = 5.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -543,9 +543,14 @@ private fun BattleOutcomeOverlay(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "${mission.title} • ${outcome.durationSec}s • AI Tactic: ${outcome.finalEnemyTactic.label}",
+                    text = "${mission.title} • ${outcome.durationSec}s • AI: ${outcome.finalEnemyTactic.label}",
                     style = MaterialTheme.typography.bodySmall,
                     color = PosterMutedCream,
+                )
+                Text(
+                    text = outcome.resolutionReason,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = PosterAgedCream,
                 )
 
                 if (outcome.victory) {

@@ -1,15 +1,17 @@
 package com.example.combat
 
+import com.example.domain.DeploymentConfig
 import com.example.domain.EnemyCommanderPersonality
 import com.example.domain.EnemyUnitType
 import com.example.domain.MissionDef
 import com.example.domain.ObjectiveType
+import com.example.domain.ScenarioStructureKind
 import com.example.domain.SilhouetteStyle
 import com.example.domain.StatBreakdown
 import com.example.domain.UnitRole
 import com.example.domain.UnitTemplate
 
-const val LANE_COUNT = 5
+const val LANE_COUNT = DeploymentConfig.BATTLEFIELD_LANE_COUNT
 
 fun laneCenterX(laneIndex: Int): Float {
     val clamped = laneIndex.coerceIn(0, LANE_COUNT - 1)
@@ -57,7 +59,19 @@ enum class DefensiveStructureKind(val label: String) {
     TURRET_NEST("TURRET"),
     FORWARD_BUNKER("BUNKER"),
     CAPTURE_RELAY("RELAY"),
-    ESCORT_CONVOY("CONVOY"),
+    ESCORT_CONVOY("CONVOY");
+
+    companion object {
+        fun fromScenarioKind(kind: ScenarioStructureKind): DefensiveStructureKind = when (kind) {
+            ScenarioStructureKind.COMMAND_BASE -> COMMAND_BASE
+            ScenarioStructureKind.REPUBLIC_BASE -> REPUBLIC_BASE
+            ScenarioStructureKind.SHIELD_GENERATOR -> SHIELD_GENERATOR
+            ScenarioStructureKind.TURRET_NEST -> TURRET_NEST
+            ScenarioStructureKind.FORWARD_BUNKER -> FORWARD_BUNKER
+            ScenarioStructureKind.CAPTURE_RELAY -> CAPTURE_RELAY
+            ScenarioStructureKind.ESCORT_CONVOY -> ESCORT_CONVOY
+        }
+    }
 }
 
 data class DeployedSquadSpec(
@@ -202,11 +216,13 @@ data class FloatingTextVisual(
 data class ObjectiveHudState(
     val type: ObjectiveType,
     val label: String,
+    val victoryCondition: String,
+    val defeatCondition: String,
     val progressFraction: Float,
     val secondaryStatus: String,
     val timeRemainingSec: Float?,
-    val republicBaseHpFraction: Float,
-    val enemyBaseHpFraction: Float,
+    val republicBaseHpFraction: Float?,
+    val enemyBaseHpFraction: Float?,
 )
 
 data class UnitContributionSummary(
@@ -230,6 +246,7 @@ data class CombatOutcomeSummary(
     val salvageEarned: Int,
     val commanderDefeated: Boolean,
     val finalEnemyTactic: EnemyTacticMode,
+    val resolutionReason: String,
     val unitContributions: List<UnitContributionSummary>,
 )
 
@@ -250,6 +267,12 @@ data class CombatSnapshot(
     val enemyTactic: EnemyTacticMode,
     val enemyCommanderPersonality: EnemyCommanderPersonality,
     val enemyCommanderAlive: Boolean,
+    val activeSquadSlotCount: Int,
+    val maxSquadSlotCount: Int,
+    val activeLeaderSlotCount: Int,
+    val maxLeaderSlotCount: Int,
+    val hasRepublicBase: Boolean,
+    val hasEnemyBase: Boolean,
     val wavesSpawned: Int,
     val totalWaves: Int,
     val friendlyAliveCount: Int,

@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.domain.DeploymentConfig
 import com.example.domain.EquipSlot
 import com.example.domain.ProgressionRules
 import com.example.domain.SilhouetteStyle
@@ -112,22 +113,22 @@ fun RosterScreen(
                 Column(modifier = Modifier.padding(14.dp)) {
                     PosterSectionHeader(
                         title = "Active Battle Formation",
-                        subtitle = "Deploy up to 6 Clone Squads and 2 Leaders. Troopers anchor the line.",
+                        subtitle = "Deploy up to ${DeploymentConfig.MAX_DEPLOYED_SQUADS} Clone Squads and ${DeploymentConfig.MAX_DEPLOYED_LEADERS} Leader (${DeploymentConfig.TOTAL_ACTIVE_SLOTS} active positions). ${hubState.reserveGroundUnits.size} in reserve.",
                         accentColor = PosterSteelBlue,
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "CLONE SQUADS (${hubState.deployedSquads.size}/6)",
+                        text = "CLONE SQUADS (${hubState.deployedSquads.size}/${DeploymentConfig.MAX_DEPLOYED_SQUADS})",
                         fontFamily = OswaldFamily,
                         style = MaterialTheme.typography.labelSmall,
                         color = PosterSteelBlue,
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        for (slot in 0..5) {
+                        for (slot in DeploymentConfig.SQUAD_SLOT_RANGE) {
                             val assigned = hubState.deployedSquads.firstOrNull { it.doc.deployedSlot.toInt() == slot }
                             Surface(
                                 color = if (assigned != null) PosterAtmosphericBlue.copy(alpha = 0.28f) else PosterSlateSurface,
@@ -135,7 +136,7 @@ fun RosterScreen(
                                 shape = MaterialTheme.shapes.extraSmall,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(54.dp)
+                                    .height(58.dp)
                                     .clickable(enabled = assigned != null) {
                                         assigned?.let { inspectedUnitId = it.doc.id }
                                     },
@@ -150,7 +151,7 @@ fun RosterScreen(
                                             silhouette = assigned.template.silhouette,
                                             isLeader = false,
                                             accentColor = portraitAccentFor(assigned.template.silhouette),
-                                            modifier = Modifier.size(26.dp, 28.dp),
+                                            modifier = Modifier.size(28.dp, 30.dp),
                                         )
                                         Spacer(modifier = Modifier.height(2.dp))
                                         Text(
@@ -163,7 +164,7 @@ fun RosterScreen(
                                 } else {
                                     Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(2.dp)) {
                                         Text(
-                                            text = "---",
+                                            text = "SLOT ${slot + 1}",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = PosterMutedCream,
                                         )
@@ -175,59 +176,52 @@ fun RosterScreen(
 
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "COMMAND LEADERS (${hubState.deployedLeaders.size}/2)",
+                        text = "COMMAND LEADER (${hubState.deployedLeaders.size}/${DeploymentConfig.MAX_DEPLOYED_LEADERS})",
                         fontFamily = OswaldFamily,
                         style = MaterialTheme.typography.labelSmall,
                         color = PosterGoldHighlight,
                     )
                     Spacer(modifier = Modifier.height(4.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth(),
+                    val assignedLeader = hubState.deployedLeaders.firstOrNull()
+                    Surface(
+                        color = if (assignedLeader != null) PosterGoldHighlight.copy(alpha = 0.18f) else PosterSlateSurface,
+                        border = BorderStroke(1.dp, if (assignedLeader != null) PosterGoldHighlight else PosterBorderInk),
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp)
+                            .clickable(enabled = assignedLeader != null) {
+                                assignedLeader?.let { inspectedUnitId = it.doc.id }
+                            },
                     ) {
-                        for (slot in 6..7) {
-                            val assigned = hubState.deployedLeaders.firstOrNull { it.doc.deployedSlot.toInt() == slot }
-                            Surface(
-                                color = if (assigned != null) PosterGoldHighlight.copy(alpha = 0.18f) else PosterSlateSurface,
-                                border = BorderStroke(1.dp, if (assigned != null) PosterGoldHighlight else PosterBorderInk),
-                                shape = MaterialTheme.shapes.small,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(52.dp)
-                                    .clickable(enabled = assigned != null) {
-                                        assigned?.let { inspectedUnitId = it.doc.id }
-                                    },
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center,
-                                    modifier = Modifier.padding(horizontal = 6.dp),
-                                ) {
-                                    if (assigned != null) {
-                                        IllustratedUnitPortrait(
-                                            silhouette = assigned.template.silhouette,
-                                            isLeader = true,
-                                            accentColor = portraitAccentFor(assigned.template.silhouette),
-                                            modifier = Modifier.size(30.dp, 36.dp),
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = assigned.template.name,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = PosterAgedCream,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    } else {
-                                        Text(
-                                            text = "OPEN LEADER SLOT",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = PosterMutedCream,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                        ) {
+                            if (assignedLeader != null) {
+                                IllustratedUnitPortrait(
+                                    silhouette = assignedLeader.template.silhouette,
+                                    isLeader = true,
+                                    accentColor = portraitAccentFor(assignedLeader.template.silhouette),
+                                    modifier = Modifier.size(32.dp, 38.dp),
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = "${assignedLeader.template.name.uppercase()} • ${assignedLeader.template.role.displayName}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = PosterAgedCream,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            } else {
+                                Text(
+                                    text = "OPEN COMMAND LEADER SLOT — TAP DEPLOY BELOW",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = PosterMutedCream,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
                     }

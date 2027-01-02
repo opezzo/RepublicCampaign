@@ -3,18 +3,21 @@ package com.example.combat
 import com.example.domain.EnemyCommanderPersonality
 import com.example.domain.EnemyUnitType
 import com.example.domain.MissionDef
+import com.example.domain.ObjectiveType
 import com.example.domain.UnitRole
 import kotlin.random.Random
 
 /**
  * Intelligent five-lane Separatist Commander AI.
  * Operates with its own regenerating reinforcement budget, evaluates lane threats,
- * counters specialized Republic squads, reacts to Republic lane transfers, and
- * coordinates pressure across multiple lanes without unfair stat inflation.
+ * counters specialized Republic squads, reacts to Republic lane transfers and objective threats,
+ * and delegates ALL spawning through [EnemySpawnCoordinator] so no duplicate commanders
+ * or unique bosses can ever occur.
  */
 internal class EnemyLaneAI(
     private val mission: MissionDef,
     private val personality: EnemyCommanderPersonality,
+    private val coordinator: EnemySpawnCoordinator,
     private val random: Random = Random(mission.id.hashCode()),
 ) {
     var budget: Float = 38f
@@ -22,22 +25,22 @@ internal class EnemyLaneAI(
     private var tacticEvalTimer: Float = 1.5f
     var tacticMode: EnemyTacticMode = EnemyTacticMode.BALANCED_LINE
         private set
-    private var commanderSpawned: Boolean = false
-    private var bossSpawned: Boolean = false
 
     fun update(
         dt: Float,
-        elapsedSec: Float,
+        isMissionActive: Boolean,
         lanes: List<LaneRuntime>,
         troopers: List<TrooperRuntime>,
         enemies: List<EnemyRuntime>,
         structures: List<StructureRuntime>,
         squads: List<SquadRuntime>,
-        commanderAlive: Boolean,
-        spawnUnit: (EnemyUnitType, Int, Float) -> Unit,
+        elapsedSec: Float,
+        spawnUnit: (EnemyUnitType, Int, Float, String?, Boolean, Boolean) -> EnemyRuntime,
     ) {
+        if (!isMissionActive || !mission.scenario.aiEnabled) return
+
         // Difficulty scales through reinforcement cadence & smart picks, never unfair HP inflation.
-        val missionFactor = 1f + (mission.orderIndex - 1) * 0.10f
+        val missionFactor = mission.scenario.aiBudgetScale.coerceIn(0.8f, 1.8f)
         val regenPerSec = when (personality) {
             EnemyCommanderPersonality.ATTRITION -> 5.8f
             EnemyCommanderPersonality.COUNTER_STRIKE -> 5.4f
@@ -50,29 +53,15 @@ internal class EnemyLaneAI(
         tacticEvalTimer -= dt
         if (tacticEvalTimer <= 0f) {
             tacticEvalTimer = 2.2f
-            tacticMode = evaluateTacticMode(lanes, enemies, squads, commanderAlive)
+            tacticMode = evaluateTacticMode(lanes, enemies, squads)
         }
 
         decisionCooldown -= dt
         if (decisionCooldown > 0f) return
-        if (enemies.count { it.alive } >= 26) {
-            decisionCooldown = 1.5f
-            return
-        }
 
-        // Priority boss/commander spawns governed by mission timeline
-        if (!commanderSpawned && elapsedSec >= 24f) {
-            val safestLane = pickLaneForObjectiveDefense(lanes, structures)
-            commanderSpawned = true
-            spawnUnit(EnemyUnitType.COMMANDER_TACTICAL, safestLane, 0.88f)
-            decisionCooldown = 3.2f
-            return
-        }
-        if (!bossSpawned && mission.orderIndex >= 4 && elapsedSec >= 34f) {
-            val pressuredLane = pickMostThreatenedLane(lanes)
-            bossSpawned = true
-            spawnUnit(EnemyUnitType.SPIDER_WALKER_BOSS, pressuredLane, 0.88f)
-            decisionCooldown = 4.0f
+        val activeCount = enemies.count { it.alive }
+        if (activeCount >= mission.scenario.aiMaxActiveEnemies) {
+            decisionCooldown = 1.4f
             return
         }
 
@@ -80,13 +69,29 @@ internal class EnemyLaneAI(
         val unitChoice = chooseCounterUnit(targetLane, troopers, structures, elapsedSec)
         val cost = enemyRoleCost(unitChoice)
         if (budget >= cost) {
-            budget -= cost
-            spawnUnit(unitChoice, targetLane, 0.90f)
-            // Occasionally pair a B1 escort for swarm/attrition doctrines when budget allows
-            if (personality == EnemyCommanderPersonality.ATTRITION && unitChoice != EnemyUnitType.B1_DROID && budget >= 12f) {
-                budget -= 12f
-                val flankLane = (targetLane + if (random.nextBoolean()) 1 else -1).coerceIn(0, LANE_COUNT - 1)
-                spawnUnit(EnemyUnitType.B1_DROID, flankLane, 0.91f)
+            val spawned = coordinator.trySpawnFromAI(
+                type = unitChoice,
+                laneIndex = targetLane,
+                yPos = 0.90f,
+                isMissionActive = isMissionActive,
+                activeEnemyCount = activeCount,
+                spawnUnit = spawnUnit,
+            )
+            if (spawned != null) {
+                budget -= cost
+                // Attrition doctrine pairs a B1 flank escort when budget permits
+                if (personality == EnemyCommanderPersonality.ATTRITION && unitChoice != EnemyUnitType.B1_DROID && budget >= 12f) {
+                    val flankLane = (targetLane + if (random.nextBoolean()) 1 else -1).coerceIn(0, LANE_COUNT - 1)
+                    val escort = coordinator.trySpawnFromAI(
+                        type = EnemyUnitType.B1_DROID,
+                        laneIndex = flankLane,
+                        yPos = 0.91f,
+                        isMissionActive = isMissionActive,
+                        activeEnemyCount = activeCount + 1,
+                        spawnUnit = spawnUnit,
+                    )
+                    if (escort != null) budget -= 12f
+                }
             }
             decisionCooldown = when (personality) {
                 EnemyCommanderPersonality.ATTRITION -> 2.1f
@@ -102,9 +107,10 @@ internal class EnemyLaneAI(
         lanes: List<LaneRuntime>,
         enemies: List<EnemyRuntime>,
         squads: List<SquadRuntime>,
-        commanderAlive: Boolean,
     ): EnemyTacticMode {
-        if (!commanderAlive && commanderSpawned) return EnemyTacticMode.SUCCESSION_DISRUPTED
+        if (coordinator.commanderSpawned && !coordinator.commanderAlive) {
+            return EnemyTacticMode.SUCCESSION_DISRUPTED
+        }
         val avgFront = lanes.map { it.frontlineY }.average().toFloat()
         val transferringCount = squads.count { it.status == SquadDeployStatus.TRANSFERRING }
         val holdCount = squads.count { it.order == TacticalOrder.HOLD && it.status == SquadDeployStatus.DEPLOYED }
@@ -119,12 +125,11 @@ internal class EnemyLaneAI(
         }
     }
 
-    private fun chooseTargetLane(
+    internal fun chooseTargetLane(
         lanes: List<LaneRuntime>,
         structures: List<StructureRuntime>,
         troopers: List<TrooperRuntime>,
     ): Int {
-        // React immediately to high frontline pushes threatening structures/base
         var bestLane = 2
         var bestScore = Float.NEGATIVE_INFINITY
         for (lane in lanes) {
@@ -132,7 +137,9 @@ internal class EnemyLaneAI(
             val strengthGap = lane.republicStrength - lane.enemyStrength
             val inboundPressure = lane.transferIncomingCount * 42f
             val vacatedBonus = if (lane.transferOutgoingCount > 0 && lane.republicUnitCount <= 2) 38f else 0f
-            val generatorDefense = if (structures.any { it.alive && !it.isFriendly && it.laneIndex == l && it.kind == DefensiveStructureKind.SHIELD_GENERATOR }) 32f else 0f
+            val generatorDefense = if (structures.any { it.alive && !it.isFriendly && it.laneIndex == l && it.kind == DefensiveStructureKind.SHIELD_GENERATOR }) 34f else 0f
+            val relayContest = if (structures.any { it.laneIndex == l && it.kind == DefensiveStructureKind.CAPTURE_RELAY && it.captureProgress > -0.2f }) 40f else 0f
+            val convoyIntercept = if (mission.objective.type == ObjectiveType.ESCORT_CONVOY && structures.any { it.alive && it.kind == DefensiveStructureKind.ESCORT_CONVOY && it.laneIndex == l }) 48f else 0f
             val weakExploit = if (lane.republicUnitCount == 0 && lane.enemyUnitCount == 0) 24f else 0f
             val frontlineUrgency = (lane.frontlineY - 0.50f) * 95f
             val sniperExploit = if (troopers.any { it.alive && it.laneIndex == l && it.squadRuntime.spec.template.role == UnitRole.SNIPER }) 20f else 0f
@@ -140,16 +147,16 @@ internal class EnemyLaneAI(
             val score = when (personality) {
                 EnemyCommanderPersonality.FLANK_ASSAULT -> {
                     val edgeBonus = if (l == 0 || l == 4) 22f else 0f
-                    weakExploit * 1.4f + vacatedBonus * 1.4f + edgeBonus + sniperExploit + frontlineUrgency * 0.7f + inboundPressure * 0.4f
+                    weakExploit * 1.4f + vacatedBonus * 1.4f + edgeBonus + sniperExploit + frontlineUrgency * 0.7f + inboundPressure * 0.4f + convoyIntercept * 0.9f
                 }
                 EnemyCommanderPersonality.FORTIFIED_SIEGE -> {
-                    generatorDefense * 1.5f + strengthGap * 0.55f + frontlineUrgency * 0.9f + inboundPressure * 0.6f
+                    generatorDefense * 1.5f + relayContest * 1.2f + strengthGap * 0.55f + frontlineUrgency * 0.9f + inboundPressure * 0.6f + convoyIntercept
                 }
                 EnemyCommanderPersonality.ATTRITION -> {
-                    strengthGap * 0.45f + frontlineUrgency + weakExploit + inboundPressure * 0.5f + random.nextFloat() * 14f
+                    strengthGap * 0.45f + frontlineUrgency + weakExploit + inboundPressure * 0.5f + relayContest + convoyIntercept + random.nextFloat() * 14f
                 }
                 EnemyCommanderPersonality.COUNTER_STRIKE -> {
-                    inboundPressure * 1.25f + strengthGap * 0.6f + vacatedBonus + generatorDefense + frontlineUrgency + sniperExploit
+                    inboundPressure * 1.25f + strengthGap * 0.6f + vacatedBonus + generatorDefense + relayContest + frontlineUrgency + sniperExploit + convoyIntercept
                 }
             }
             if (score > bestScore) {
@@ -157,7 +164,7 @@ internal class EnemyLaneAI(
                 bestLane = l
             }
         }
-        return bestLane
+        return bestLane.coerceIn(0, LANE_COUNT - 1)
     }
 
     private fun chooseCounterUnit(
@@ -178,7 +185,6 @@ internal class EnemyLaneAI(
         val hasSniper = laneTroopers.any { it.squadRuntime.spec.template.role == UnitRole.SNIPER }
         val defendingGen = structures.any { it.alive && !it.isFriendly && it.laneIndex == laneIndex && it.kind == DefensiveStructureKind.SHIELD_GENERATOR }
 
-        // Counter logic: react to specialized Republic squads
         return when {
             (hasSniper || laneTroopers.isEmpty()) && budget >= enemyRoleCost(EnemyUnitType.BX_COMMANDO) ->
                 EnemyUnitType.BX_COMMANDO
@@ -194,13 +200,5 @@ internal class EnemyLaneAI(
                 EnemyUnitType.B2_SUPER
             else -> EnemyUnitType.B1_DROID
         }
-    }
-
-    private fun pickMostThreatenedLane(lanes: List<LaneRuntime>): Int =
-        lanes.maxByOrNull { it.frontlineY * 100f + it.republicStrength - it.enemyStrength }?.laneIndex ?: 2
-
-    private fun pickLaneForObjectiveDefense(lanes: List<LaneRuntime>, structures: List<StructureRuntime>): Int {
-        val genLane = structures.firstOrNull { it.alive && !it.isFriendly && it.kind == DefensiveStructureKind.SHIELD_GENERATOR }?.laneIndex
-        return genLane ?: pickMostThreatenedLane(lanes)
     }
 }

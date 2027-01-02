@@ -5,6 +5,7 @@ import android.util.Log
 import com.example.R
 import com.example.domain.AttributeBlock
 import com.example.domain.CampaignCatalog
+import com.example.domain.DeploymentConfig
 import com.example.domain.ProgressionRules
 import com.example.domain.UnitCatalog
 import com.example.domain.UnitCategory
@@ -148,9 +149,9 @@ class CampaignRepository(
                     "arc_fordo" to 1L,
                     "commando_delta" to 2L,
                     "heavy_z6" to 3L,
-                    "leader_clone_rex" to 6L,
-                    "leader_jedi_kenobi" to 7L,
-                    "ship_venator_resolute" to -1L,
+                    "leader_clone_rex" to DeploymentConfig.LEADER_SLOT.toLong(),
+                    "leader_jedi_kenobi" to DeploymentConfig.UNASSIGNED_SLOT.toLong(),
+                    "ship_venator_resolute" to DeploymentConfig.UNASSIGNED_SLOT.toLong(),
                 )
                 for ((templateId, slot) in starterIds) {
                     val template = UnitCatalog.templateById(templateId)
@@ -158,6 +159,29 @@ class CampaignRepository(
                     batch.set(docRef, buildNewUnitMap(template, slot))
                 }
                 batch.commit().await()
+            } else {
+                // Non-destructive migration for existing 6-squad / 2-leader saves:
+                // keeps ALL owned units, XP, stats, equipment, and abilities intact.
+                val records = existingUnitsSnap.documents.mapNotNull { doc ->
+                    val rawCat = doc.getString("category") ?: return@mapNotNull null
+                    val category = runCatching { UnitCategory.valueOf(rawCat) }.getOrNull() ?: return@mapNotNull null
+                    val slot = (doc.getLong("deployedSlot") ?: DeploymentConfig.UNASSIGNED_SLOT.toLong()).toInt()
+                    DeploymentConfig.UnitSlotRecord(id = doc.id, category = category, currentSlot = slot)
+                }
+                val migration = DeploymentConfig.computeSlotMigration(records)
+                if (migration.isNotEmpty()) {
+                    val batch = db.batch()
+                    for ((unitId, newSlot) in migration) {
+                        batch.update(
+                            userDoc(uid).collection("units").document(unitId),
+                            mapOf(
+                                "deployedSlot" to newSlot.toLong(),
+                                "updatedAt" to FieldValue.serverTimestamp(),
+                            )
+                        )
+                    }
+                    batch.commit().await()
+                }
             }
 
             val existingIntelSnap = userDoc(uid).collection("intel").get().await()
@@ -249,7 +273,9 @@ class CampaignRepository(
         val uid = requireUserId()
         val path = "users/$uid/units/$unitId"
         return try {
-            require(newSlot in -1..7) { "Slot must be between -1 and 7" }
+            require(newSlot in DeploymentConfig.VALID_SLOT_RANGE) {
+                "Slot must be between ${DeploymentConfig.UNASSIGNED_SLOT} and ${DeploymentConfig.LEADER_SLOT}"
+            }
             userDoc(uid).collection("units").document(unitId).update(
                 mapOf(
                     "deployedSlot" to newSlot.toLong(),

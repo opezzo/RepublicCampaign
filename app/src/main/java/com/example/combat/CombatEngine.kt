@@ -2,24 +2,27 @@ package com.example.combat
 
 import com.example.domain.AbilityEffectKind
 import com.example.domain.CampaignCatalog
+import com.example.domain.DeploymentConfig
 import com.example.domain.EnemyUnitType
 import com.example.domain.MissionDef
+import com.example.domain.MissionModifierKind
+import com.example.domain.MissionResolver
+import com.example.domain.ObjectiveProgressState
 import com.example.domain.ObjectiveType
 import com.example.domain.UnitCategory
 import com.example.domain.UnitRole
 import kotlin.math.abs
 import kotlin.math.atan2
-import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlin.math.sin
 import kotlin.random.Random
 
 /**
  * Decoupled vertical five-lane tug-of-war real-time command simulation engine.
- * Preserves all existing units, leaders, attributes (WIS/CON/STR/CHA), abilities,
- * passives, equipment scaling, adaptive enemy AI, and campaign progression rewards.
+ * Enforces the locked 4-squad / 1-leader active deployment configuration (5 total slots),
+ * instantiates structures strictly from MissionScenario, coordinates all spawns through
+ * EnemySpawnCoordinator, and resolves all seven objective types via MissionResolver.
  */
 class CombatEngine(
     private val mission: MissionDef,
@@ -29,8 +32,10 @@ class CombatEngine(
     private val random: Random = Random(mission.id.hashCode() + deployedSquads.size * 37),
 ) {
     private val commanderDef = CampaignCatalog.commanderById(mission.commanderId)
-    private val objectiveConfig = mission.objectiveConfig
-    private val enemyAI = EnemyLaneAI(mission, commanderDef.personality, random)
+    private val scenario = mission.scenario
+    private val objective = mission.objective
+    private val spawnCoordinator = EnemySpawnCoordinator(scenario)
+    private val enemyAI = EnemyLaneAI(mission, commanderDef.personality, spawnCoordinator, random)
 
     private val lanes = List(LANE_COUNT) { LaneRuntime(it) }
     private val squadRuntimes = mutableListOf<SquadRuntime>()
@@ -45,8 +50,8 @@ class CombatEngine(
     private var phase: CombatPhase = CombatPhase.ACTIVE
     private var elapsedSec: Float = 0f
     private var holdObjectiveProgressSec: Float = 0f
-    private var wavesSpawned: Int = 0
     private var nextEntitySeq: Int = 1
+    private var totalEnemiesSpawnedCount: Int = 0
 
     // Separate, distinct regenerating battlefield resources
     private val maxDeploymentResource: Float = 100f
@@ -66,28 +71,51 @@ class CombatEngine(
     private var alertTimer: Float = 0f
     private var outcome: CombatOutcomeSummary? = null
 
-    private lateinit var enemyBase: StructureRuntime
-    private lateinit var republicBase: StructureRuntime
+    private var enemyBase: StructureRuntime? = null
+    private var republicBase: StructureRuntime? = null
     private var convoyUnit: StructureRuntime? = null
 
-    private var enemyCommanderSpawned: Boolean = false
-    private var enemyCommanderAlive: Boolean = true
-    private var enemyCommanderDefeatedOnce: Boolean = false
-    private var initialEnemyCount: Int = 0
+    private var lastObjectiveState: ObjectiveProgressState
+    private val transferSpeedModifier: Float =
+        if (scenario.modifiers.any { it.kind == MissionModifierKind.STORMFRONT }) 0.88f else 1.0f
+    private val shieldGridBonus: Float =
+        if (scenario.modifiers.any { it.kind == MissionModifierKind.FORTIFIED_SHIELDS }) 1.25f else 1.0f
 
     init {
         initializeSquads()
         initializeStructures()
-        spawnInitialEnemyPickets()
+        spawnCoordinator.spawnInitialForces(::spawnEnemyUnitInternal)
         selectedSquadId = squadRuntimes.firstOrNull()?.spec?.unitId
         recalculateLaneMetrics(0f)
+        lastObjectiveState = CombatObjectiveEvaluator.evaluate(
+            objective = objective,
+            elapsedSec = elapsedSec,
+            holdProgressSec = holdObjectiveProgressSec,
+            structures = structures,
+            republicBase = republicBase,
+            convoyUnit = convoyUnit,
+            squadRuntimes = squadRuntimes,
+            enemies = enemies,
+            spawnCoordinator = spawnCoordinator,
+        ).second
     }
 
+    /**
+     * Strictly enforces 4 active Clone squads + 1 active leader = 5 total deployment slots.
+     * Excess units passed in are ignored cleanly without throwing.
+     */
     private fun initializeSquads() {
-        val limited = deployedSquads
-            .filter { it.template.category == UnitCategory.SQUAD }.take(6) +
-            deployedSquads.filter { it.template.category == UnitCategory.LEADER }.take(2)
-        for (spec in limited) {
+        val uniqueById = deployedSquads.distinctBy { it.unitId }
+        val activeSquads = uniqueById
+            .filter { it.template.category == UnitCategory.SQUAD }
+            .sortedBy { it.slotIndex }
+            .take(DeploymentConfig.MAX_DEPLOYED_SQUADS)
+        val activeLeaders = uniqueById
+            .filter { it.template.category == UnitCategory.LEADER }
+            .sortedBy { it.slotIndex }
+            .take(DeploymentConfig.MAX_DEPLOYED_LEADERS)
+
+        for (spec in activeSquads + activeLeaders) {
             val activeDef = spec.template.activeOptions.firstOrNull { it.id == spec.activeId }
                 ?: spec.template.activeOptions.first()
             val maxCd = (activeDef.cooldownSec * (1f - spec.stats.cooldownReduction)).coerceAtLeast(3.0f)
@@ -102,130 +130,47 @@ class CombatEngine(
         }
     }
 
+    /**
+     * Instantiates ONLY the structures specified by [MissionScenario].
+     * Does NOT force an enemy Command Base or Republic Base onto missions that do not have them.
+     */
     private fun initializeStructures() {
-        enemyBase = StructureRuntime(
-            id = "struct_enemy_base",
-            kind = DefensiveStructureKind.COMMAND_BASE,
-            laneIndex = 2,
-            isFriendly = false,
-            x = 0.50f,
-            y = 0.94f,
-            maxHp = objectiveConfig.enemyBaseHp,
-            hp = objectiveConfig.enemyBaseHp,
-        )
-        republicBase = StructureRuntime(
-            id = "struct_republic_base",
-            kind = DefensiveStructureKind.REPUBLIC_BASE,
-            laneIndex = 2,
-            isFriendly = true,
-            x = 0.50f,
-            y = 0.06f,
-            maxHp = objectiveConfig.republicBaseHp,
-            hp = objectiveConfig.republicBaseHp,
-        )
-        structures.add(enemyBase)
-        structures.add(republicBase)
-
-        // Shield Generators guarding specified lanes
-        val genLanes = when (objectiveConfig.type) {
-            ObjectiveType.DESTROY_GENERATORS -> objectiveConfig.generatorLanes.ifEmpty { listOf(1, 3) }
-            else -> objectiveConfig.generatorLanes
-        }
-        for (lane in genLanes) {
-            val l = lane.coerceIn(0, LANE_COUNT - 1)
-            structures.add(
-                StructureRuntime(
-                    id = "struct_gen_l$l",
-                    kind = DefensiveStructureKind.SHIELD_GENERATOR,
-                    laneIndex = l,
-                    isFriendly = false,
-                    x = laneCenterX(l),
-                    y = 0.80f,
-                    maxHp = 260f + mission.orderIndex * 40f,
-                    hp = 260f + mission.orderIndex * 40f,
-                    maxShield = 120f,
-                    shield = 120f,
-                ),
-            )
-        }
-
-        // Capture Relay positions
-        val relayLanes = when (objectiveConfig.type) {
-            ObjectiveType.CAPTURE_AND_HOLD -> objectiveConfig.relayLanes.ifEmpty { listOf(2) }
-            ObjectiveType.CAPTURE_MULTIPLE_POSITIONS -> objectiveConfig.relayLanes.ifEmpty { listOf(0, 2, 4) }
-            else -> objectiveConfig.relayLanes
-        }
-        for (lane in relayLanes) {
-            val l = lane.coerceIn(0, LANE_COUNT - 1)
-            structures.add(
-                StructureRuntime(
-                    id = "struct_relay_l$l",
-                    kind = DefensiveStructureKind.CAPTURE_RELAY,
-                    laneIndex = l,
-                    isFriendly = false,
-                    x = laneCenterX(l),
-                    y = 0.52f,
-                    maxHp = 400f,
-                    hp = 400f,
-                    captureProgress = -1f,
-                ),
-            )
-        }
-
-        // Defensive lane turrets to give lanes strategic character
-        val turretLanes = listOf(0, 4).filter { it !in genLanes }
-        for (lane in turretLanes) {
-            structures.add(
-                StructureRuntime(
-                    id = "struct_turret_l$lane",
-                    kind = DefensiveStructureKind.TURRET_NEST,
-                    laneIndex = lane,
-                    isFriendly = false,
-                    x = laneCenterX(lane),
-                    y = 0.74f,
-                    maxHp = 190f + mission.orderIndex * 30f,
-                    hp = 190f + mission.orderIndex * 30f,
-                ),
-            )
-        }
-
-        if (objectiveConfig.type == ObjectiveType.ESCORT_CONVOY) {
-            val lane = objectiveConfig.escortLane.coerceIn(0, LANE_COUNT - 1)
-            val convoy = StructureRuntime(
-                id = "struct_escort_convoy",
-                kind = DefensiveStructureKind.ESCORT_CONVOY,
+        for (bp in scenario.structures) {
+            val lane = bp.laneIndex.coerceIn(0, LANE_COUNT - 1)
+            val kind = DefensiveStructureKind.fromScenarioKind(bp.kind)
+            val shieldMult = if (!bp.isFriendly && kind == DefensiveStructureKind.SHIELD_GENERATOR) shieldGridBonus else 1.0f
+            val runtime = StructureRuntime(
+                id = bp.id,
+                kind = kind,
                 laneIndex = lane,
-                isFriendly = true,
-                x = laneCenterX(lane),
-                y = 0.14f,
-                maxHp = 520f + mission.recommendedLevel * 22f,
-                hp = 520f + mission.recommendedLevel * 22f,
-                maxShield = 120f,
-                shield = 120f,
+                isFriendly = bp.isFriendly,
+                x = if (kind == DefensiveStructureKind.COMMAND_BASE || kind == DefensiveStructureKind.REPUBLIC_BASE) 0.50f else laneCenterX(lane),
+                y = bp.y.coerceIn(0.05f, 0.95f),
+                maxHp = bp.maxHp,
+                hp = bp.maxHp,
+                maxShield = bp.maxShield * shieldMult,
+                shield = bp.maxShield * shieldMult,
+                isObjectiveTarget = bp.isObjectiveTarget,
+                captureProgress = if (kind == DefensiveStructureKind.CAPTURE_RELAY) -1f else 0f,
             )
-            convoyUnit = convoy
-            structures.add(convoy)
-        }
-    }
-
-    private fun spawnInitialEnemyPickets() {
-        var laneCursor = 0
-        for ((type, count) in mission.initialEnemies) {
-            repeat(count.coerceAtMost(2)) {
-                val lane = laneCursor % LANE_COUNT
-                spawnEnemyUnit(type, lane, yPos = 0.70f + (lane % 2) * 0.06f)
-                laneCursor++
+            structures.add(runtime)
+            when (kind) {
+                DefensiveStructureKind.COMMAND_BASE -> enemyBase = runtime
+                DefensiveStructureKind.REPUBLIC_BASE -> republicBase = runtime
+                DefensiveStructureKind.ESCORT_CONVOY -> convoyUnit = runtime
+                else -> Unit
             }
         }
-        initialEnemyCount = enemies.size
-        // Ensure ELIMINATE_COMMANDER missions always have the commander clearly on-field quickly
-        if (objectiveConfig.type == ObjectiveType.ELIMINATE_COMMANDER) {
-            enemyCommanderSpawned = true
-            spawnEnemyUnit(EnemyUnitType.COMMANDER_TACTICAL, 2, yPos = 0.80f)
-        }
     }
 
-    private fun spawnEnemyUnit(type: EnemyUnitType, laneIndex: Int, yPos: Float): EnemyRuntime {
+    private fun spawnEnemyUnitInternal(
+        type: EnemyUnitType,
+        laneIndex: Int,
+        yPos: Float,
+        uniqueTag: String?,
+        isCommander: Boolean,
+        isBoss: Boolean,
+    ): EnemyRuntime {
         val lane = laneIndex.coerceIn(0, LANE_COUNT - 1)
         val levelScale = 1f + (mission.recommendedLevel - 1) * 0.045f
         val jitterX = (random.nextFloat() - 0.5f) * 0.055f
@@ -240,12 +185,16 @@ class CombatEngine(
             hp = type.baseHp * levelScale,
             maxShield = type.baseShield * levelScale,
             shield = type.baseShield * levelScale,
+            uniqueTag = uniqueTag,
+            isNamedCommander = isCommander,
+            isUniqueBoss = isBoss,
         )
         enemies.add(enemy)
-        if (type == EnemyUnitType.COMMANDER_TACTICAL) {
-            enemyCommanderSpawned = true
-            enemyCommanderAlive = true
+        totalEnemiesSpawnedCount++
+        if (isCommander) {
             setAlert("${commanderDef.name.uppercase()} ENTERED LANE ${lane + 1}!")
+        } else if (isBoss) {
+            setAlert("${type.displayName.uppercase()} DETECTED IN LANE ${lane + 1}!")
         }
         return enemy
     }
@@ -262,10 +211,6 @@ class CombatEngine(
         selectedLaneIndex = laneIndex.coerceIn(0, LANE_COUNT - 1)
     }
 
-    /**
-     * Deploys a READY squad into the chosen vertical lane (0..4), spending Deployment Resources.
-     * Enforces resource limits, duplicate prevention, and squad readiness safeguards.
-     */
     fun deploySquadToLane(unitId: String, laneIndex: Int): Boolean {
         if (phase != CombatPhase.ACTIVE) return false
         val lane = laneIndex.coerceIn(0, LANE_COUNT - 1)
@@ -295,7 +240,6 @@ class CombatEngine(
         selectedSquadId = unitId
         selectedLaneIndex = lane
 
-        // Clean up any stale entries belonging to this squad before spawning fresh troopers
         troopers.removeAll { it.squadRuntime.spec.unitId == unitId }
 
         val count = runtime.spec.template.squadSize.coerceAtLeast(1)
@@ -324,10 +268,6 @@ class CombatEngine(
         return true
     }
 
-    /**
-     * Initiates a timed tactical lane transfer for an already-deployed squad.
-     * Prevents instant teleportation and exposes moving troopers to flank pressure.
-     */
     fun transferSquadToLane(unitId: String, targetLane: Int): Boolean {
         if (phase != CombatPhase.ACTIVE) return false
         val lane = targetLane.coerceIn(0, LANE_COUNT - 1)
@@ -339,7 +279,7 @@ class CombatEngine(
         if (living.isEmpty()) return false
 
         val laneDist = abs(lane - currentLane).coerceAtLeast(1)
-        val duration = (laneDist * 1.45f / runtime.transferSpeedFactor).coerceIn(1.5f, 4.8f)
+        val duration = (laneDist * 1.45f / (runtime.transferSpeedFactor * transferSpeedModifier)).coerceIn(1.5f, 5.4f)
         val avgY = living.map { it.y }.average().toFloat().coerceIn(0.14f, 0.80f)
 
         runtime.status = SquadDeployStatus.TRANSFERRING
@@ -355,11 +295,6 @@ class CombatEngine(
         return true
     }
 
-    /**
-     * Handles a direct tap on a battlefield lane:
-     * - If selected squad is READY, deploys it into that lane.
-     * - If selected squad is DEPLOYED in a different lane, initiates a timed lane transfer.
-     */
     fun onLaneTapped(laneIndex: Int): Boolean {
         val lane = laneIndex.coerceIn(0, LANE_COUNT - 1)
         selectedLaneIndex = lane
@@ -380,9 +315,6 @@ class CombatEngine(
         }
     }
 
-    /**
-     * Issues one of the four Tactical Orders to the currently selected squad (or all deployed squads).
-     */
     fun issueOrder(order: TacticalOrder, applyToAll: Boolean = false) {
         if (phase != CombatPhase.ACTIVE) return
         val targets = if (applyToAll) {
@@ -400,12 +332,13 @@ class CombatEngine(
                 }
             } else if (order == TacticalOrder.FOCUS && focusedTargetId == null) {
                 val curLane = runtime.assignedLane ?: selectedLaneIndex
-                val priority = enemies.filter { it.alive && it.laneIndex == curLane }
+                val priorityEnemy = enemies.filter { it.alive && it.laneIndex == curLane }
                     .maxByOrNull { it.type.threatScore }
-                    ?: structures.firstOrNull { it.alive && !it.isFriendly && it.laneIndex == curLane && it.kind != DefensiveStructureKind.CAPTURE_RELAY }
                     ?: enemies.filter { it.alive }.maxByOrNull { it.type.threatScore }
-                if (priority is EnemyRuntime) focusedTargetId = priority.id
-                else if (priority is StructureRuntime) focusedTargetId = priority.id
+                val priorityStruct = structures.firstOrNull {
+                    it.alive && !it.isFriendly && it.laneIndex == curLane && it.kind != DefensiveStructureKind.CAPTURE_RELAY
+                }
+                focusedTargetId = priorityEnemy?.id ?: priorityStruct?.id
             }
         }
         setAlert("ORDER: ${order.label}")
@@ -450,7 +383,6 @@ class CombatEngine(
                 addFloatingText("RAPID FIRE!", lead.x, lead.y + 0.04f, isCrit = true, isFriendlyHeal = false)
             }
             AbilityEffectKind.RECON_PING -> {
-                // EMP disables Droideka shields, Shield Generators, and Turrets in this lane
                 enemies.filter { it.alive && it.laneIndex == lane }.forEach {
                     it.shield = 0f
                     it.empStunSec = 2.6f
@@ -546,7 +478,6 @@ class CombatEngine(
             if (gunshipFlyoverProgress >= 1f) gunshipFlyoverProgress = -1f
         }
 
-        // Regenerate DISTINCT Deployment Resources & Command Reserve (Charisma aura scales both)
         val leaderCharismaBonus = squadRuntimes
             .filter { it.spec.template.category == UnitCategory.LEADER && (it.status == SquadDeployStatus.DEPLOYED || it.status == SquadDeployStatus.TRANSFERRING) }
             .sumOf { it.spec.stats.commandAuraBonus.toDouble() }.toFloat()
@@ -564,7 +495,8 @@ class CombatEngine(
         updateVisualEffects(dt)
         cleanupDeadEntities()
         recalculateLaneMetrics(dt)
-        evaluateObjectivesAndOutcome(dt)
+        updateHoldObjectiveProgress(dt)
+        evaluateObjectivesAndOutcome()
 
         return buildSnapshot()
     }
@@ -639,14 +571,12 @@ class CombatEngine(
             if (trooper.attackCooldown > 0f) trooper.attackCooldown = (trooper.attackCooldown - dt).coerceAtLeast(0f)
 
             val runtime = trooper.squadRuntime
-            // Shield regeneration scales with HOLD posture & Constitution/Wisdom
             if (trooper.maxShield > 0f && trooper.shield < trooper.maxShield) {
                 val regenRate = trooper.maxShield * (if (runtime.order == TacticalOrder.HOLD) 0.085f else 0.045f)
                 trooper.shield = (trooper.shield + regenRate * dt).coerceAtMost(trooper.maxShield)
             }
 
             if (trooper.isTransferring) {
-                // Transferring units still fire opportunistically while exposed!
                 val oppTarget = findNearestEnemy(trooper.x, trooper.y, effectiveRange(trooper))
                 if (oppTarget != null && trooper.attackCooldown <= 0f) {
                     fireTrooperAttack(trooper, oppTarget, charismaDmgBonus)
@@ -658,8 +588,7 @@ class CombatEngine(
             val laneX = laneCenterX(lane)
             val (ox, oy) = squadFormationOffset(trooper.memberIndex, runtime.spec.template.squadSize)
             val desiredX = (laneX + ox).coerceIn(0.04f, 0.96f)
-            val dx = desiredX - trooper.x
-            trooper.x += dx * (dt * 4.5f).coerceAtMost(1f)
+            trooper.x += (desiredX - trooper.x) * (dt * 4.5f).coerceAtMost(1f)
 
             val range = effectiveRange(trooper)
             val enemyTarget = findPriorityEnemyInLane(lane, trooper.x, trooper.y)
@@ -667,21 +596,27 @@ class CombatEngine(
                 findPriorityEnemyStructureInLane(lane)
             } else null
 
+            // On relay objectives, hold near uncaptured relay when no enemies threaten closer
+            val relayInLane = structures.firstOrNull {
+                it.kind == DefensiveStructureKind.CAPTURE_RELAY && it.laneIndex == lane && it.captureProgress < 0.92f
+            }
             val targetY = when {
                 enemyTarget != null -> enemyTarget.y
                 structTarget != null -> structTarget.y
-                else -> 0.90f
+                relayInLane != null -> relayInLane.y
+                objective.type == ObjectiveType.ESCORT_CONVOY && convoyUnit?.laneIndex == lane ->
+                    ((convoyUnit?.y ?: 0.5f) + 0.08f).coerceAtMost(0.88f)
+                else -> 0.84f
             }
             val distToEnemy = enemyTarget?.let { hypot(it.x - trooper.x, it.y - trooper.y) } ?: Float.POSITIVE_INFINITY
             val distToStruct = structTarget?.let { hypot(it.x - trooper.x, it.y - trooper.y) } ?: Float.POSITIVE_INFINITY
             val inRange = distToEnemy <= range || distToStruct <= range
 
-            // Vertical lane advance obeying Tactical Order
             if (!inRange) {
                 val holdCap = lanes[lane].frontlineY.coerceIn(0.18f, 0.72f)
                 val shouldMoveUp = when (runtime.order) {
                     TacticalOrder.HOLD -> trooper.y < holdCap - 0.02f
-                    else -> trooper.y < targetY - range * 0.65f && trooper.y < 0.88f
+                    else -> trooper.y < targetY - (if (relayInLane != null && enemyTarget == null) 0.02f else range * 0.65f) && trooper.y < 0.88f
                 }
                 if (shouldMoveUp) {
                     val speedMult = when (runtime.order) {
@@ -795,33 +730,22 @@ class CombatEngine(
     }
 
     private fun updateEnemyAIAndMovement(dt: Float) {
-        // Trigger scripted mission waves smoothly distributed across lanes
-        for (wave in mission.waves) {
-            if (wavesSpawned < mission.waves.indexOf(wave) + 1 && elapsedSec >= wave.triggerTimeSec) {
-                wavesSpawned = mission.waves.indexOf(wave) + 1
-                var offset = 0
-                for ((type, count) in wave.units) {
-                    repeat(count.coerceAtMost(2)) {
-                        val lane = (offset * 2 + 1) % LANE_COUNT
-                        spawnEnemyUnit(type, lane, 0.89f)
-                        offset++
-                    }
-                }
-            }
-        }
+        val isActive = phase == CombatPhase.ACTIVE
+        spawnCoordinator.processScheduledSpawns(elapsedSec, isActive, ::spawnEnemyUnitInternal)
 
         enemyAI.update(
             dt = dt,
-            elapsedSec = elapsedSec,
+            isMissionActive = isActive,
             lanes = lanes,
             troopers = troopers,
             enemies = enemies,
             structures = structures,
             squads = squadRuntimes,
-            commanderAlive = enemyCommanderAlive,
-            spawnUnit = { type, lane, y -> spawnEnemyUnit(type, lane, y) },
+            elapsedSec = elapsedSec,
+            spawnUnit = ::spawnEnemyUnitInternal,
         )
 
+        val repBase = republicBase?.takeIf { it.alive }
         for (enemy in enemies) {
             if (!enemy.alive) continue
             if (enemy.flashTimer > 0f) enemy.flashTimer = (enemy.flashTimer - dt).coerceAtLeast(0f)
@@ -843,18 +767,21 @@ class CombatEngine(
 
             val distToTrooper = targetTrooper?.let { hypot(it.x - enemy.x, it.y - enemy.y) } ?: Float.POSITIVE_INFINITY
             val distToConvoy = convoyTarget?.let { hypot(it.x - enemy.x, it.y - enemy.y) } ?: Float.POSITIVE_INFINITY
-            val distToBase = enemy.y - republicBase.y
+            val distToBase = repBase?.let { enemy.y - it.y } ?: Float.POSITIVE_INFINITY
+            val floorY = repBase?.let { it.y + 0.05f } ?: 0.22f
 
             val inRange = distToTrooper <= range || distToConvoy <= range || distToBase <= range
             if (!inRange) {
-                enemy.y = (enemy.y - enemy.type.speed * 0.72f * dt).coerceAtLeast(republicBase.y + 0.05f)
-                enemy.stridePhase += dt * 7f
+                if (enemy.y > floorY) {
+                    enemy.y = (enemy.y - enemy.type.speed * 0.72f * dt).coerceAtLeast(floorY)
+                    enemy.stridePhase += dt * 7f
+                }
             } else if (enemy.attackCooldown <= 0f) {
                 enemy.attackCooldown = enemy.type.attackInterval
                 when {
                     targetTrooper != null && distToTrooper <= range -> fireEnemyProjectile(enemy, targetTrooper.x, targetTrooper.y, targetTrooper.id)
                     convoyTarget != null && distToConvoy <= range -> fireEnemyProjectile(enemy, convoyTarget.x, convoyTarget.y, convoyTarget.id)
-                    else -> fireEnemyProjectile(enemy, republicBase.x, republicBase.y, republicBase.id)
+                    repBase != null && distToBase <= range -> fireEnemyProjectile(enemy, repBase.x, repBase.y, repBase.id)
                 }
             }
         }
@@ -873,7 +800,7 @@ class CombatEngine(
                 targetId = targetId,
                 isFriendly = false,
                 sourceSquad = null,
-                damage = enemy.type.baseDamage * (1f + (mission.orderIndex - 1) * 0.06f),
+                damage = enemy.type.baseDamage * (1f + (mission.orderIndex - 1) * 0.05f),
                 armorPen = if (enemy.type == EnemyUnitType.AAT_TANK) 0.25f else 0.05f,
                 isMissile = enemy.type == EnemyUnitType.AAT_TANK || enemy.type == EnemyUnitType.SPIDER_WALKER_BOSS,
                 isHeavy = enemy.type == EnemyUnitType.B2_SUPER || enemy.type == EnemyUnitType.DROIDEKA,
@@ -894,7 +821,7 @@ class CombatEngine(
                 DefensiveStructureKind.CAPTURE_RELAY -> {
                     val repCount = troopers.count { it.alive && it.laneIndex == struct.laneIndex && abs(it.y - struct.y) < 0.14f }
                     val eneCount = enemies.count { it.alive && it.laneIndex == struct.laneIndex && abs(it.y - struct.y) < 0.14f }
-                    val delta = (repCount - eneCount).coerceIn(-4, 4) * 0.18f * dt
+                    val delta = (repCount - eneCount).coerceIn(-4, 4) * 0.22f * dt
                     struct.captureProgress = (struct.captureProgress + delta).coerceIn(-1f, 1f)
                 }
                 DefensiveStructureKind.TURRET_NEST -> {
@@ -918,10 +845,10 @@ class CombatEngine(
                     }
                 }
                 DefensiveStructureKind.ESCORT_CONVOY -> {
-                    val escortNearby = troopers.any { it.alive && it.laneIndex == struct.laneIndex && abs(it.y - struct.y) < 0.22f }
+                    val escortNearby = troopers.any { it.alive && it.laneIndex == struct.laneIndex && abs(it.y - struct.y) < 0.24f }
                     val enemyBlocking = enemies.any { it.alive && it.laneIndex == struct.laneIndex && abs(it.y - struct.y) < 0.18f }
                     if (escortNearby && !enemyBlocking) {
-                        struct.y = (struct.y + 0.022f * dt).coerceAtMost(0.90f)
+                        struct.y = (struct.y + 0.028f * dt).coerceAtMost(0.90f)
                     }
                 }
                 else -> Unit
@@ -1004,10 +931,11 @@ class CombatEngine(
             enemy.alive = false
             sourceSquad?.kills = (sourceSquad?.kills ?: 0) + 1
             explosions.add(ExplosionRuntime(enemy.x, enemy.y, 0.06f, isEmp = false))
-            if (enemy.type == EnemyUnitType.COMMANDER_TACTICAL) {
-                enemyCommanderAlive = false
-                enemyCommanderDefeatedOnce = true
-                setAlert("ENEMY COMMANDER ELIMINATED!")
+            spawnCoordinator.onEnemyDefeated(enemy)
+            if (enemy.isNamedCommander) {
+                setAlert("${commanderDef.name.uppercase()} ELIMINATED!")
+            } else if (enemy.isUniqueBoss) {
+                setAlert("${enemy.type.displayName.uppercase()} DESTROYED!")
             }
         }
     }
@@ -1039,7 +967,6 @@ class CombatEngine(
 
     private fun applyDamageToStructure(struct: StructureRuntime, rawDamage: Float, sourceSquad: SquadRuntime?) {
         if (!struct.alive) return
-        // Enemy Command Base takes 55% reduced damage while any Shield Generator stands
         val shieldedBase = struct.kind == DefensiveStructureKind.COMMAND_BASE &&
             structures.any { it.alive && !it.isFriendly && it.kind == DefensiveStructureKind.SHIELD_GENERATOR }
         var dmg = if (shieldedBase) rawDamage * 0.45f else rawDamage
@@ -1061,7 +988,6 @@ class CombatEngine(
     private fun cleanupDeadEntities() {
         troopers.removeAll { !it.alive }
         enemies.removeAll { !it.alive }
-        // Update squad live counts & transition wiped squads to reinforcement COOLDOWN
         for (runtime in squadRuntimes) {
             val alive = troopers.count { it.alive && it.squadRuntime.spec.unitId == runtime.spec.unitId }
             runtime.activeCount = alive
@@ -1096,7 +1022,6 @@ class CombatEngine(
             lane.transferOutgoingCount = squadRuntimes.count { it.status == SquadDeployStatus.TRANSFERRING && it.transferringFromLane == l }
             lane.activeOrder = squadRuntimes.firstOrNull { it.status == SquadDeployStatus.DEPLOYED && it.assignedLane == l }?.order ?: TacticalOrder.HOLD
 
-            // Frontline is strictly driven by REAL opposing unit positions and combat strength!
             val targetFrontline = when {
                 repUnits.isNotEmpty() && eneUnits.isNotEmpty() -> {
                     val highestRep = repUnits.maxOf { it.y }
@@ -1112,7 +1037,9 @@ class CombatEngine(
 
             val hasGen = structures.any { it.alive && !it.isFriendly && it.laneIndex == l && it.kind == DefensiveStructureKind.SHIELD_GENERATOR }
             val hasRelay = structures.any { it.laneIndex == l && it.kind == DefensiveStructureKind.CAPTURE_RELAY }
+            val hasConvoy = convoyUnit?.let { it.alive && it.laneIndex == l } == true
             lane.strategicTag = when {
+                hasConvoy -> "CONVOY"
                 hasGen -> "SHIELD GEN"
                 hasRelay -> "RELAY"
                 lane.enemyStrength > lane.republicStrength + 20f -> "WEAK"
@@ -1122,54 +1049,62 @@ class CombatEngine(
         }
     }
 
-    private fun evaluateObjectivesAndOutcome(dt: Float) {
-        if (!republicBase.alive) {
-            finalizeOutcome(victory = false)
-            return
+    private fun updateHoldObjectiveProgress(dt: Float) {
+        if (objective.type != ObjectiveType.CAPTURE_AND_HOLD && objective.type != ObjectiveType.CAPTURE_MULTIPLE_POSITIONS) return
+        val relays = structures.filter {
+            it.kind == DefensiveStructureKind.CAPTURE_RELAY &&
+                (objective.targetStructureIds.isEmpty() || it.id in objective.targetStructureIds)
         }
-        val victory = when (objectiveConfig.type) {
-            ObjectiveType.DESTROY_COMMAND_BASE -> !enemyBase.alive
-            ObjectiveType.DEFEND_POSITION -> {
-                holdObjectiveProgressSec = elapsedSec
-                elapsedSec >= objectiveConfig.targetDurationSec
-            }
-            ObjectiveType.DESTROY_GENERATORS -> {
-                structures.none { it.kind == DefensiveStructureKind.SHIELD_GENERATOR && it.alive }
-            }
-            ObjectiveType.ELIMINATE_COMMANDER -> {
-                enemyCommanderSpawned && !enemyCommanderAlive
-            }
-            ObjectiveType.CAPTURE_AND_HOLD, ObjectiveType.CAPTURE_MULTIPLE_POSITIONS -> {
-                val relays = structures.filter { it.kind == DefensiveStructureKind.CAPTURE_RELAY }
-                val held = relays.count { it.captureProgress >= 0.85f }
-                if (held >= objectiveConfig.requiredCaptures) {
-                    holdObjectiveProgressSec += dt
-                } else {
-                    holdObjectiveProgressSec = (holdObjectiveProgressSec - dt * 0.5f).coerceAtLeast(0f)
-                }
-                holdObjectiveProgressSec >= objectiveConfig.targetDurationSec
-            }
-            ObjectiveType.ESCORT_CONVOY -> {
-                val c = convoyUnit
-                if (c != null && !c.alive) {
-                    finalizeOutcome(victory = false)
-                    return
-                }
-                c != null && c.y >= 0.86f
-            }
+        val held = relays.count { it.captureProgress >= 0.85f }
+        holdObjectiveProgressSec = if (held >= objective.requiredCaptures.coerceAtLeast(1)) {
+            holdObjectiveProgressSec + dt
+        } else {
+            (holdObjectiveProgressSec - dt * 0.5f).coerceAtLeast(0f)
         }
-        if (victory) finalizeOutcome(victory = true)
     }
 
-    private fun finalizeOutcome(victory: Boolean) {
-        phase = if (victory) CombatPhase.VICTORY else CombatPhase.DEFEAT
-        val stars = if (!victory) 0 else when {
-            republicBase.hp / republicBase.maxHp >= 0.75f -> 3
-            republicBase.hp / republicBase.maxHp >= 0.45f -> 2
-            else -> 1
+    private fun evaluateObjectivesAndOutcome() {
+        val (check, state) = CombatObjectiveEvaluator.evaluate(
+            objective = objective,
+            elapsedSec = elapsedSec,
+            holdProgressSec = holdObjectiveProgressSec,
+            structures = structures,
+            republicBase = republicBase,
+            convoyUnit = convoyUnit,
+            squadRuntimes = squadRuntimes,
+            enemies = enemies,
+            spawnCoordinator = spawnCoordinator,
+        )
+        lastObjectiveState = state
+
+        if (check.failed || check.completed) {
+            finalizeOutcome(check)
         }
+    }
+
+    private fun finalizeOutcome(check: com.example.domain.ObjectiveCheckResult) {
+        val integrity = when {
+            republicBase != null -> republicBase!!.hp / republicBase!!.maxHp
+            convoyUnit != null -> convoyUnit!!.hp / convoyUnit!!.maxHp
+            else -> {
+                val deployedHp = squadRuntimes.map { r ->
+                    val living = troopers.filter { it.alive && it.squadRuntime.spec.unitId == r.spec.unitId }
+                    if (living.isNotEmpty()) living.map { it.hp / it.maxHp }.average().toFloat() else 0.5f
+                }
+                if (deployedHp.isNotEmpty()) deployedHp.average().toFloat() else 0.6f
+            }
+        }
+
+        val resolution = MissionResolver.resolveOutcome(
+            mission = mission,
+            check = check,
+            integrityFraction = integrity,
+            durationSec = elapsedSec,
+        )
+        phase = if (resolution.victory) CombatPhase.VICTORY else CombatPhase.DEFEAT
+
         val contributions = squadRuntimes.map { runtime ->
-            val partXp = if (victory) mission.baseXpReward / 2 else mission.baseXpReward / 5
+            val partXp = ((if (resolution.victory) mission.baseXpReward / 2 else mission.baseXpReward / 5) * resolution.bonusXpMultiplier).roundToInt()
             val contribXp = ((runtime.damageDealt * 0.14f + runtime.damageBlocked * 0.18f + runtime.supportScore * 0.45f + runtime.kills * 12f).roundToInt()).coerceAtLeast(10)
             UnitContributionSummary(
                 unitId = runtime.spec.unitId,
@@ -1184,14 +1119,16 @@ class CombatEngine(
                 totalXp = partXp + contribXp,
             )
         }
+
         outcome = CombatOutcomeSummary(
-            victory = victory,
-            stars = stars,
+            victory = resolution.victory,
+            stars = resolution.stars,
             durationSec = elapsedSec.roundToInt(),
-            creditsEarned = if (victory) mission.rewardCredits + stars * 30 else mission.rewardCredits / 4,
-            salvageEarned = if (victory) mission.rewardSalvage + stars * 8 else mission.rewardSalvage / 4,
-            commanderDefeated = enemyCommanderDefeatedOnce,
+            creditsEarned = resolution.creditsEarned,
+            salvageEarned = resolution.salvageEarned,
+            commanderDefeated = spawnCoordinator.commanderDefeated,
             finalEnemyTactic = enemyAI.tacticMode,
+            resolutionReason = resolution.reason,
             unitContributions = contributions,
         )
     }
@@ -1213,7 +1150,8 @@ class CombatEngine(
         }
         if (focused != null && focused.laneIndex == laneIndex) return focused
         return structures.filter {
-            it.alive && !it.isFriendly && it.kind != DefensiveStructureKind.CAPTURE_RELAY && (it.laneIndex == laneIndex || it.kind == DefensiveStructureKind.COMMAND_BASE)
+            it.alive && !it.isFriendly && it.kind != DefensiveStructureKind.CAPTURE_RELAY &&
+                (it.laneIndex == laneIndex || it.kind == DefensiveStructureKind.COMMAND_BASE)
         }.minByOrNull { it.y }
     }
 
@@ -1244,49 +1182,8 @@ class CombatEngine(
             .filter { it.spec.template.category == UnitCategory.LEADER && it.status == SquadDeployStatus.DEPLOYED }
             .sumOf { it.spec.stats.commandAuraBonus.toDouble() }.toFloat()
         val deployRegen = 6.2f * (1f + leaderCharismaBonus * 0.45f)
-
-        val objProgress: Float
-        val objSecondary: String
-        val timeRem: Float?
-        when (objectiveConfig.type) {
-            ObjectiveType.DESTROY_COMMAND_BASE -> {
-                objProgress = 1f - (enemyBase.hp / enemyBase.maxHp).coerceIn(0f, 1f)
-                val gensLeft = structures.count { it.kind == DefensiveStructureKind.SHIELD_GENERATOR && it.alive }
-                objSecondary = if (gensLeft > 0) "SHIELDED ($gensLeft GEN)" else "BASE EXPOSED"
-                timeRem = null
-            }
-            ObjectiveType.DEFEND_POSITION -> {
-                objProgress = (elapsedSec / objectiveConfig.targetDurationSec).coerceIn(0f, 1f)
-                timeRem = (objectiveConfig.targetDurationSec - elapsedSec).coerceAtLeast(0f)
-                objSecondary = "HOLD LINE • ${timeRem.roundToInt()}s"
-            }
-            ObjectiveType.DESTROY_GENERATORS -> {
-                val total = structures.count { it.kind == DefensiveStructureKind.SHIELD_GENERATOR }.coerceAtLeast(1)
-                val destroyed = structures.count { it.kind == DefensiveStructureKind.SHIELD_GENERATOR && !it.alive }
-                objProgress = destroyed.toFloat() / total.toFloat()
-                objSecondary = "$destroyed/$total GENERATORS DOWN"
-                timeRem = null
-            }
-            ObjectiveType.ELIMINATE_COMMANDER -> {
-                val cmd = enemies.firstOrNull { it.type == EnemyUnitType.COMMANDER_TACTICAL }
-                objProgress = if (enemyCommanderDefeatedOnce) 1f else cmd?.let { 1f - (it.hp / it.maxHp) } ?: 0f
-                objSecondary = if (enemyCommanderDefeatedOnce) "ELIMINATED" else if (cmd != null) "ENGAGED L${cmd.laneIndex + 1}" else "INBOUND"
-                timeRem = null
-            }
-            ObjectiveType.CAPTURE_AND_HOLD, ObjectiveType.CAPTURE_MULTIPLE_POSITIONS -> {
-                val relays = structures.filter { it.kind == DefensiveStructureKind.CAPTURE_RELAY }
-                val held = relays.count { it.captureProgress >= 0.85f }
-                objProgress = (holdObjectiveProgressSec / objectiveConfig.targetDurationSec).coerceIn(0f, 1f)
-                objSecondary = "$held/${objectiveConfig.requiredCaptures} RELAYS HELD"
-                timeRem = (objectiveConfig.targetDurationSec - holdObjectiveProgressSec).coerceAtLeast(0f)
-            }
-            ObjectiveType.ESCORT_CONVOY -> {
-                val c = convoyUnit
-                objProgress = c?.let { ((it.y - 0.14f) / 0.72f).coerceIn(0f, 1f) } ?: 0f
-                objSecondary = c?.let { "CONVOY ${(it.hp / it.maxHp * 100).roundToInt()}%" } ?: "LOST"
-                timeRem = null
-            }
-        }
+        val squadSlotCount = squadRuntimes.count { it.spec.template.category == UnitCategory.SQUAD }
+        val leaderSlotCount = squadRuntimes.count { it.spec.template.category == UnitCategory.LEADER }
 
         return CombatSnapshot(
             mission = mission,
@@ -1304,23 +1201,31 @@ class CombatEngine(
             focusedTargetId = focusedTargetId,
             enemyTactic = enemyAI.tacticMode,
             enemyCommanderPersonality = commanderDef.personality,
-            enemyCommanderAlive = enemyCommanderAlive,
-            wavesSpawned = wavesSpawned,
-            totalWaves = mission.waves.size,
+            enemyCommanderAlive = spawnCoordinator.commanderAlive,
+            activeSquadSlotCount = squadSlotCount,
+            maxSquadSlotCount = DeploymentConfig.MAX_DEPLOYED_SQUADS,
+            activeLeaderSlotCount = leaderSlotCount,
+            maxLeaderSlotCount = DeploymentConfig.MAX_DEPLOYED_LEADERS,
+            hasRepublicBase = republicBase != null,
+            hasEnemyBase = enemyBase != null,
+            wavesSpawned = spawnCoordinator.wavesTriggeredCount,
+            totalWaves = spawnCoordinator.totalWavesCount,
             friendlyAliveCount = troopers.count { it.alive },
             friendlyTotalCount = squadRuntimes.sumOf { it.spec.template.squadSize },
             enemyAliveCount = enemies.count { it.alive },
-            enemyTotalCount = (initialEnemyCount + enemies.size).coerceAtLeast(enemies.size),
+            enemyTotalCount = totalEnemiesSpawnedCount,
             defensiveWallActiveSec = defensiveWallActiveSec,
             precisionVolleyActiveSec = precisionVolleyActiveSec,
             objective = ObjectiveHudState(
-                type = objectiveConfig.type,
-                label = objectiveConfig.label,
-                progressFraction = objProgress,
-                secondaryStatus = objSecondary,
-                timeRemainingSec = timeRem,
-                republicBaseHpFraction = (republicBase.hp / republicBase.maxHp).coerceIn(0f, 1f),
-                enemyBaseHpFraction = (enemyBase.hp / enemyBase.maxHp).coerceIn(0f, 1f),
+                type = lastObjectiveState.type,
+                label = lastObjectiveState.label,
+                victoryCondition = lastObjectiveState.victoryCondition,
+                defeatCondition = lastObjectiveState.defeatCondition,
+                progressFraction = lastObjectiveState.progressFraction,
+                secondaryStatus = lastObjectiveState.secondaryStatus,
+                timeRemainingSec = lastObjectiveState.timeRemainingSec,
+                republicBaseHpFraction = republicBase?.let { (it.hp / it.maxHp).coerceIn(0f, 1f) },
+                enemyBaseHpFraction = enemyBase?.let { (it.hp / it.maxHp).coerceIn(0f, 1f) },
             ),
             lanes = lanes.map { l ->
                 val relay = structures.firstOrNull { it.laneIndex == l.laneIndex && it.kind == DefensiveStructureKind.CAPTURE_RELAY }
@@ -1429,7 +1334,7 @@ class CombatEngine(
                     squadUnitId = e.id,
                     isFriendly = false,
                     isLeader = false,
-                    isEnemyCommander = e.type == EnemyUnitType.COMMANDER_TACTICAL,
+                    isEnemyCommander = e.isNamedCommander,
                     isTransferring = false,
                     laneIndex = e.laneIndex,
                     silhouette = com.example.domain.SilhouetteStyle.PHASE1_INFANTRY,
@@ -1457,7 +1362,7 @@ class CombatEngine(
     // ──────────────────────── TEST SUPPORT HELPERS ────────────────────────
 
     internal fun spawnEnemyForTest(type: EnemyUnitType, laneIndex: Int, yPos: Float): String =
-        spawnEnemyUnit(type, laneIndex, yPos).id
+        spawnEnemyUnitInternal(type, laneIndex, yPos, uniqueTag = null, isCommander = false, isBoss = false).id
 
     internal fun setDeploymentResourceForTest(value: Float) {
         deploymentResource = value.coerceIn(0f, maxDeploymentResource)
@@ -1468,10 +1373,43 @@ class CombatEngine(
     }
 
     internal fun damageEnemyBaseForTest(amount: Float) {
-        applyDamageToStructure(enemyBase, amount, null)
+        enemyBase?.let { applyDamageToStructure(it, amount, null) }
     }
 
     internal fun damageRepublicBaseForTest(amount: Float) {
-        applyDamageToStructure(republicBase, amount, null)
+        republicBase?.let { applyDamageToStructure(it, amount, null) }
+    }
+
+    internal fun damageConvoyForTest(amount: Float) {
+        convoyUnit?.let { applyDamageToStructure(it, amount, null) }
+    }
+
+    internal fun moveConvoyForTest(newY: Float) {
+        convoyUnit?.let { it.y = newY.coerceIn(0.10f, 0.94f) }
+    }
+
+    internal fun setRelayCaptureForTest(structureId: String, progress: Float) {
+        structures.firstOrNull { it.id == structureId && it.kind == DefensiveStructureKind.CAPTURE_RELAY }?.let {
+            it.captureProgress = progress.coerceIn(-1f, 1f)
+        }
+    }
+
+    internal fun eliminateCommanderForTest(): Boolean {
+        val cmd = enemies.firstOrNull { it.isNamedCommander && it.alive } ?: return false
+        applyDamageToEnemy(cmd, cmd.maxHp + cmd.maxShield + 999f, armorPen = 1f, sourceSquad = null, isCrit = false)
+        return true
+    }
+
+    internal fun activeCommanderCountForTest(): Int =
+        enemies.count { it.alive && it.isNamedCommander }
+
+    internal fun activeBossCountForTest(): Int =
+        enemies.count { it.alive && it.isUniqueBoss }
+
+    internal fun structureIdsForTest(): Set<String> =
+        structures.map { it.id }.toSet()
+
+    internal fun advanceElapsedForTest(seconds: Float) {
+        elapsedSec += seconds.coerceAtLeast(0f)
     }
 }

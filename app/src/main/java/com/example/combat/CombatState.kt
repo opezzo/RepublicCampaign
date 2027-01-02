@@ -1,5 +1,9 @@
 package com.example.combat
 
+import com.example.combat.sprite.CharacterAnimState
+import com.example.combat.sprite.PixelVfxKind
+import com.example.combat.sprite.SpriteDirection
+import com.example.combat.sprite.WeaponVisualKind
 import com.example.domain.DeploymentConfig
 import com.example.domain.EnemyCommanderPersonality
 import com.example.domain.EnemyUnitType
@@ -175,6 +179,16 @@ data class CombatUnitVisual(
     val stridePhase: Float,
     val flashTimer: Float,
     val isFocusedTarget: Boolean,
+    val spriteKey: String = "",
+    val direction: SpriteDirection = if (isFriendly) SpriteDirection.NORTH else SpriteDirection.SOUTH,
+    val animState: CharacterAnimState = CharacterAnimState.IDLE,
+    val animFrame: Int = 0,
+    val weaponKind: WeaponVisualKind = if (isFriendly) WeaponVisualKind.DC15S_CARBINE else WeaponVisualKind.DROID_BLASTER,
+    val hasLightsaber: Boolean = false,
+    val saberProgress: Float = 0f,
+    val saberSwingProgress: Float = 0f,
+    val isBlocking: Boolean = false,
+    val muzzleFlash: Float = 0f,
 )
 
 data class CombatProjectileVisual(
@@ -185,6 +199,11 @@ data class CombatProjectileVisual(
     val isFriendly: Boolean,
     val isMissile: Boolean,
     val isHeavy: Boolean,
+    val vfxKind: PixelVfxKind = when {
+        isMissile -> PixelVfxKind.ROCKET_MISSILE
+        isHeavy -> PixelVfxKind.HEAVY_BOLT
+        else -> PixelVfxKind.BLASTER_BOLT
+    },
 )
 
 data class CombatSlashVisual(
@@ -202,6 +221,14 @@ data class CombatExplosionVisual(
     val radius: Float,
     val progress: Float,
     val isEmp: Boolean,
+)
+
+data class ImpactVfxVisual(
+    val x: Float,
+    val y: Float,
+    val progress: Float,
+    val kind: PixelVfxKind,
+    val isFriendly: Boolean,
 )
 
 data class FloatingTextVisual(
@@ -287,9 +314,11 @@ data class CombatSnapshot(
     val transfers: List<TransferIndicatorVisual>,
     val squadHudStates: List<SquadHudState>,
     val units: List<CombatUnitVisual>,
+    val dyingUnits: List<CombatUnitVisual> = emptyList(),
     val projectiles: List<CombatProjectileVisual>,
     val slashes: List<CombatSlashVisual>,
     val explosions: List<CombatExplosionVisual>,
+    val impactVfx: List<ImpactVfxVisual> = emptyList(),
     val floatingTexts: List<FloatingTextVisual>,
     val tacticalAlert: String?,
     val outcome: CombatOutcomeSummary?,

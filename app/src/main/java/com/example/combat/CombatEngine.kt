@@ -1,5 +1,7 @@
 package com.example.combat
 
+import com.example.combat.sprite.CharacterAnimState
+import com.example.combat.sprite.PixelVfxKind
 import com.example.domain.AbilityEffectKind
 import com.example.domain.CampaignCatalog
 import com.example.domain.DeploymentConfig
@@ -45,6 +47,8 @@ class CombatEngine(
     private val projectiles = mutableListOf<ProjectileRuntime>()
     private val slashes = mutableListOf<SlashRuntime>()
     private val explosions = mutableListOf<ExplosionRuntime>()
+    private val impactVfx = mutableListOf<ImpactVfxRuntime>()
+    private val dyingUnits = mutableListOf<DyingUnitRuntime>()
     private val floatingTexts = mutableListOf<FloatingTextRuntime>()
 
     private var phase: CombatPhase = CombatPhase.ACTIVE
@@ -375,17 +379,22 @@ class CombatEngine(
                     val shieldAmt = (it.maxShield.coerceAtLeast(60f) * 0.55f + 24f) * rankScale
                     it.shield = (it.shield + shieldAmt).coerceAtMost(it.maxShield.coerceAtLeast(shieldAmt))
                     runtime.damageBlocked += shieldAmt * 0.4f
+                    it.anim.triggerSpecialAbility()
+                    addImpactVfx(it.x, it.y, PixelVfxKind.SHIELD_IMPACT, isFriendly = true)
                 }
                 addFloatingText("SHIELD UP", lead.x, lead.y + 0.04f, isCrit = false, isFriendlyHeal = true)
             }
             AbilityEffectKind.RAPID_VOLLEY, AbilityEffectKind.FLANK_SURGE -> {
                 runtime.buffRapidFireSec = 6f
+                living.forEach { it.anim.triggerSpecialAbility() }
                 addFloatingText("RAPID FIRE!", lead.x, lead.y + 0.04f, isCrit = true, isFriendlyHeal = false)
             }
             AbilityEffectKind.RECON_PING -> {
+                living.forEach { it.anim.triggerSpecialAbility() }
                 enemies.filter { it.alive && it.laneIndex == lane }.forEach {
                     it.shield = 0f
                     it.empStunSec = 2.6f
+                    it.anim.triggerDamage(heavy = true)
                     runtime.supportScore += 28f
                 }
                 structures.filter { it.alive && !it.isFriendly && it.laneIndex == lane }.forEach {
@@ -399,19 +408,23 @@ class CombatEngine(
             AbilityEffectKind.PRECISION_PIERCE, AbilityEffectKind.MISSILE_SALVO,
             AbilityEffectKind.CONCUSSIVE_BLAST, AbilityEffectKind.SABER_WAVE,
             AbilityEffectKind.ORBITAL_LOCK, AbilityEffectKind.PASSIVE_BUFF -> {
+                val isSaber = activeDef.effectKind == AbilityEffectKind.SABER_WAVE || runtime.spec.template.role == UnitRole.JEDI_GENERAL
+                living.forEach { it.anim.triggerSpecialAbility() }
                 val dmg = runtime.spec.stats.attackDamage * activeDef.baseMultiplier * rankScale
                 val target = findPriorityEnemyInLane(lane, lead.x, lead.y)
                 if (target != null) {
+                    lead.anim.updateDirectionFromVector(target.x - lead.x, target.y - lead.y)
                     applyDamageToEnemy(target, dmg, armorPen = 0.45f, sourceSquad = runtime, isCrit = true)
                     explosions.add(ExplosionRuntime(target.x, target.y, 0.09f, isEmp = false))
                 } else {
                     val structTarget = findPriorityEnemyStructureInLane(lane)
                     if (structTarget != null) {
+                        lead.anim.updateDirectionFromVector(structTarget.x - lead.x, structTarget.y - lead.y)
                         applyDamageToStructure(structTarget, dmg * 1.1f, sourceSquad = runtime)
                         explosions.add(ExplosionRuntime(structTarget.x, structTarget.y, 0.10f, isEmp = false))
                     }
                 }
-                slashes.add(SlashRuntime(lead.x, lead.y + 0.08f, 0.10f, isJedi = runtime.spec.template.role == UnitRole.JEDI_GENERAL, isGunship = false))
+                slashes.add(SlashRuntime(lead.x, lead.y + 0.08f, 0.10f, isJedi = isSaber, isGunship = false))
             }
         }
         return true
@@ -538,6 +551,8 @@ class CombatEngine(
                         trooper.laneIndex = if (progress >= 0.5f) (runtime.transferringToLane ?: trooper.laneIndex) else (runtime.transferringFromLane ?: trooper.laneIndex)
                         trooper.facingAngle = atan2(toX - fromX, runtime.transferTargetY - runtime.transferStartY) * (180f / Math.PI.toFloat())
                         trooper.stridePhase += dt * 11f
+                        trooper.anim.updateDirectionFromVector(toX - fromX, runtime.transferTargetY - runtime.transferStartY)
+                        trooper.anim.triggerLocomotion(CharacterAnimState.RUN)
                     }
                     if (progress >= 1f) {
                         val dest = runtime.transferringToLane ?: runtime.assignedLane ?: 2
@@ -550,6 +565,8 @@ class CombatEngine(
                             it.laneIndex = dest
                             it.isTransferring = false
                             it.facingAngle = 0f
+                            it.anim.updateDirectionFromAngle(0f)
+                            it.anim.triggerLocomotion(CharacterAnimState.COMBAT_STANCE)
                         }
                         if (runtime.order == TacticalOrder.FLANK) runtime.order = TacticalOrder.ADVANCE
                     }
@@ -581,6 +598,7 @@ class CombatEngine(
                 if (oppTarget != null && trooper.attackCooldown <= 0f) {
                     fireTrooperAttack(trooper, oppTarget, charismaDmgBonus)
                 }
+                trooper.anim.advance(dt, CharacterAnimState.RUN)
                 continue
             }
 
@@ -611,7 +629,9 @@ class CombatEngine(
             val distToEnemy = enemyTarget?.let { hypot(it.x - trooper.x, it.y - trooper.y) } ?: Float.POSITIVE_INFINITY
             val distToStruct = structTarget?.let { hypot(it.x - trooper.x, it.y - trooper.y) } ?: Float.POSITIVE_INFINITY
             val inRange = distToEnemy <= range || distToStruct <= range
+            trooper.anim.setEngaged(enemyTarget != null || structTarget != null)
 
+            var movedUp = false
             if (!inRange) {
                 val holdCap = lanes[lane].frontlineY.coerceIn(0.18f, 0.72f)
                 val shouldMoveUp = when (runtime.order) {
@@ -624,16 +644,29 @@ class CombatEngine(
                         TacticalOrder.HOLD -> 0.68f
                         else -> 1.0f
                     }
-                    trooper.y = (trooper.y + baseMoveSpeed * speedMult * runtime.transferSpeedFactor.coerceAtMost(1.25f) * dt).coerceAtMost(0.88f)
+                    val stepY = baseMoveSpeed * speedMult * runtime.transferSpeedFactor.coerceAtMost(1.25f) * dt
+                    trooper.y = (trooper.y + stepY).coerceAtMost(0.88f)
                     trooper.stridePhase += dt * 8.5f
+                    trooper.anim.updateDirectionFromVector(desiredX - trooper.x, stepY)
+                    trooper.anim.triggerLocomotion(if (runtime.order == TacticalOrder.ADVANCE) CharacterAnimState.ADVANCE else CharacterAnimState.WALK)
+                    movedUp = true
                 }
-            } else if (trooper.attackCooldown <= 0f) {
+            } else {
                 if (enemyTarget != null && distToEnemy <= range) {
-                    fireTrooperAttack(trooper, enemyTarget, charismaDmgBonus)
+                    trooper.anim.updateDirectionFromVector(enemyTarget.x - trooper.x, enemyTarget.y - trooper.y)
+                    if (trooper.attackCooldown <= 0f) fireTrooperAttack(trooper, enemyTarget, charismaDmgBonus)
                 } else if (structTarget != null && distToStruct <= range) {
-                    fireTrooperAtStructure(trooper, structTarget, charismaDmgBonus)
+                    trooper.anim.updateDirectionFromVector(structTarget.x - trooper.x, structTarget.y - trooper.y)
+                    if (trooper.attackCooldown <= 0f) fireTrooperAtStructure(trooper, structTarget, charismaDmgBonus)
                 }
             }
+            val fallbackLocomotion = when {
+                movedUp && runtime.order == TacticalOrder.ADVANCE -> CharacterAnimState.ADVANCE
+                movedUp -> CharacterAnimState.WALK
+                inRange -> CharacterAnimState.COMBAT_STANCE
+                else -> CharacterAnimState.IDLE
+            }
+            trooper.anim.advance(dt, fallbackLocomotion)
         }
     }
 
@@ -665,7 +698,12 @@ class CombatEngine(
         }
         val dmg = runtime.spec.stats.attackDamage * 0.72f * (1f + charismaAura) * focusBonus * orderBonus * specialistBonus
         val hitChance = (runtime.spec.stats.accuracy + intelBonusAccuracy + if (focusedTargetId == target.id) 0.10f else 0f).coerceAtMost(0.99f)
-        if (random.nextFloat() > hitChance) return
+        trooper.anim.updateDirectionFromVector(target.x - trooper.x, target.y - trooper.y)
+        trooper.anim.triggerAttack(withMuzzleFlash = !runtime.spec.template.isMeleeCapable)
+        if (random.nextFloat() > hitChance) {
+            addImpactVfx(target.x + (random.nextFloat() - 0.5f) * 0.03f, target.y, PixelVfxKind.MISS_PUFF, isFriendly = true)
+            return
+        }
 
         val isCrit = random.nextFloat() < (runtime.spec.stats.critChance + if (runtime.order == TacticalOrder.FLANK) 0.12f else 0f)
         val finalDmg = if (isCrit) dmg * 1.45f else dmg
@@ -677,7 +715,14 @@ class CombatEngine(
             val dx = target.x - trooper.x
             val dy = target.y - trooper.y
             val len = hypot(dx, dy).coerceAtLeast(0.01f)
-            val spd = 0.85f
+            val spd = if (runtime.spec.template.role == UnitRole.SNIPER) 1.25f else 0.85f
+            val vfxKind = when (runtime.spec.template.role) {
+                UnitRole.SNIPER -> PixelVfxKind.SNIPER_BEAM
+                UnitRole.ANTI_ARMOR -> PixelVfxKind.ROCKET_MISSILE
+                UnitRole.ARF_RECON -> PixelVfxKind.EMP_ARC
+                UnitRole.HEAVY -> PixelVfxKind.HEAVY_BOLT
+                else -> PixelVfxKind.BLASTER_BOLT
+            }
             projectiles.add(
                 ProjectileRuntime(
                     x = trooper.x,
@@ -692,6 +737,7 @@ class CombatEngine(
                     isMissile = runtime.spec.template.role == UnitRole.ANTI_ARMOR,
                     isHeavy = runtime.spec.template.role == UnitRole.HEAVY || runtime.spec.template.role == UnitRole.SNIPER,
                     isEmp = runtime.spec.template.role == UnitRole.ARF_RECON,
+                    vfxKind = vfxKind,
                 ),
             )
         }
@@ -711,6 +757,15 @@ class CombatEngine(
         val dx = target.x - trooper.x
         val dy = target.y - trooper.y
         val len = hypot(dx, dy).coerceAtLeast(0.01f)
+        trooper.anim.updateDirectionFromVector(dx, dy)
+        trooper.anim.triggerAttack(withMuzzleFlash = !runtime.spec.template.isMeleeCapable)
+        val vfxKind = when (runtime.spec.template.role) {
+            UnitRole.SNIPER -> PixelVfxKind.SNIPER_BEAM
+            UnitRole.ANTI_ARMOR -> PixelVfxKind.ROCKET_MISSILE
+            UnitRole.ARF_RECON -> PixelVfxKind.EMP_ARC
+            UnitRole.HEAVY -> PixelVfxKind.HEAVY_BOLT
+            else -> PixelVfxKind.BLASTER_BOLT
+        }
         projectiles.add(
             ProjectileRuntime(
                 x = trooper.x,
@@ -725,6 +780,7 @@ class CombatEngine(
                 isMissile = runtime.spec.template.role == UnitRole.ANTI_ARMOR,
                 isHeavy = runtime.spec.template.role == UnitRole.HEAVY,
                 isEmp = runtime.spec.template.role == UnitRole.ARF_RECON,
+                vfxKind = vfxKind,
             ),
         )
     }
@@ -752,6 +808,7 @@ class CombatEngine(
             if (enemy.attackCooldown > 0f) enemy.attackCooldown = (enemy.attackCooldown - dt).coerceAtLeast(0f)
             if (enemy.empStunSec > 0f) {
                 enemy.empStunSec = (enemy.empStunSec - dt).coerceAtLeast(0f)
+                enemy.anim.advance(dt, CharacterAnimState.IDLE)
                 continue
             }
             if (enemy.maxShield > 0f && enemy.shield < enemy.maxShield) {
@@ -771,19 +828,49 @@ class CombatEngine(
             val floorY = repBase?.let { it.y + 0.05f } ?: 0.22f
 
             val inRange = distToTrooper <= range || distToConvoy <= range || distToBase <= range
+            var movedDown = false
             if (!inRange) {
                 if (enemy.y > floorY) {
-                    enemy.y = (enemy.y - enemy.type.speed * 0.72f * dt).coerceAtLeast(floorY)
+                    val stepY = enemy.type.speed * 0.72f * dt
+                    enemy.y = (enemy.y - stepY).coerceAtLeast(floorY)
                     enemy.stridePhase += dt * 7f
+                    enemy.anim.updateDirectionFromVector(laneX - enemy.x, -stepY)
+                    enemy.anim.triggerLocomotion(CharacterAnimState.ADVANCE)
+                    movedDown = true
                 }
-            } else if (enemy.attackCooldown <= 0f) {
-                enemy.attackCooldown = enemy.type.attackInterval
+            } else {
                 when {
-                    targetTrooper != null && distToTrooper <= range -> fireEnemyProjectile(enemy, targetTrooper.x, targetTrooper.y, targetTrooper.id)
-                    convoyTarget != null && distToConvoy <= range -> fireEnemyProjectile(enemy, convoyTarget.x, convoyTarget.y, convoyTarget.id)
-                    repBase != null && distToBase <= range -> fireEnemyProjectile(enemy, repBase.x, repBase.y, repBase.id)
+                    targetTrooper != null && distToTrooper <= range -> {
+                        enemy.anim.updateDirectionFromVector(targetTrooper.x - enemy.x, targetTrooper.y - enemy.y)
+                        if (enemy.attackCooldown <= 0f) {
+                            enemy.attackCooldown = enemy.type.attackInterval
+                            fireEnemyProjectile(enemy, targetTrooper.x, targetTrooper.y, targetTrooper.id)
+                        }
+                    }
+                    convoyTarget != null && distToConvoy <= range -> {
+                        enemy.anim.updateDirectionFromVector(convoyTarget.x - enemy.x, convoyTarget.y - enemy.y)
+                        if (enemy.attackCooldown <= 0f) {
+                            enemy.attackCooldown = enemy.type.attackInterval
+                            fireEnemyProjectile(enemy, convoyTarget.x, convoyTarget.y, convoyTarget.id)
+                        }
+                    }
+                    repBase != null && distToBase <= range -> {
+                        enemy.anim.updateDirectionFromVector(repBase.x - enemy.x, repBase.y - enemy.y)
+                        if (enemy.attackCooldown <= 0f) {
+                            enemy.attackCooldown = enemy.type.attackInterval
+                            fireEnemyProjectile(enemy, repBase.x, repBase.y, repBase.id)
+                        }
+                    }
                 }
             }
+            enemy.anim.advance(
+                dt,
+                when {
+                    movedDown -> CharacterAnimState.ADVANCE
+                    inRange -> CharacterAnimState.COMBAT_STANCE
+                    else -> CharacterAnimState.IDLE
+                },
+            )
         }
     }
 
@@ -791,6 +878,14 @@ class CombatEngine(
         val dx = tx - enemy.x
         val dy = ty - enemy.y
         val len = hypot(dx, dy).coerceAtLeast(0.01f)
+        enemy.anim.updateDirectionFromVector(dx, dy)
+        enemy.anim.triggerAttack(withMuzzleFlash = true)
+        val vfxKind = when (enemy.type) {
+            EnemyUnitType.AAT_TANK -> PixelVfxKind.TANK_SHELL
+            EnemyUnitType.SPIDER_WALKER_BOSS -> PixelVfxKind.SPIDER_LASER_BOLT
+            EnemyUnitType.B2_SUPER, EnemyUnitType.DROIDEKA -> PixelVfxKind.HEAVY_BOLT
+            else -> PixelVfxKind.BLASTER_BOLT
+        }
         projectiles.add(
             ProjectileRuntime(
                 x = enemy.x,
@@ -804,6 +899,7 @@ class CombatEngine(
                 armorPen = if (enemy.type == EnemyUnitType.AAT_TANK) 0.25f else 0.05f,
                 isMissile = enemy.type == EnemyUnitType.AAT_TANK || enemy.type == EnemyUnitType.SPIDER_WALKER_BOSS,
                 isHeavy = enemy.type == EnemyUnitType.B2_SUPER || enemy.type == EnemyUnitType.DROIDEKA,
+                vfxKind = vfxKind,
             ),
         )
     }
@@ -912,10 +1008,14 @@ class CombatEngine(
     private fun applyDamageToEnemy(enemy: EnemyRuntime, rawDamage: Float, armorPen: Float, sourceSquad: SquadRuntime?, isCrit: Boolean) {
         if (!enemy.alive) return
         var dmg = rawDamage
-        if (enemy.shield > 0f) {
+        val hitShield = enemy.shield > 0f
+        if (hitShield) {
             val absorbed = min(enemy.shield, dmg)
             enemy.shield -= absorbed
             dmg -= absorbed
+            addImpactVfx(enemy.x, enemy.y, PixelVfxKind.SHIELD_IMPACT, isFriendly = false)
+        } else {
+            addImpactVfx(enemy.x, enemy.y, PixelVfxKind.IMPACT_SPARK, isFriendly = true)
         }
         val effectiveDmg = dmg * (1f - (if (enemy.type == EnemyUnitType.AAT_TANK) 0.25f else 0.05f) * (1f - armorPen))
         enemy.hp -= effectiveDmg.coerceAtLeast(1f)
@@ -929,14 +1029,19 @@ class CombatEngine(
         }
         if (enemy.hp <= 0f) {
             enemy.alive = false
+            enemy.anim.triggerDeath()
+            queueDyingUnit(toUnitVisual(enemy), enemy.anim)
             sourceSquad?.kills = (sourceSquad?.kills ?: 0) + 1
-            explosions.add(ExplosionRuntime(enemy.x, enemy.y, 0.06f, isEmp = false))
+            explosions.add(ExplosionRuntime(enemy.x, enemy.y, if (enemy.type == EnemyUnitType.AAT_TANK || enemy.type == EnemyUnitType.SPIDER_WALKER_BOSS) 0.11f else 0.06f, isEmp = false))
+            addImpactVfx(enemy.x, enemy.y, PixelVfxKind.SMOKE_DEBRIS, isFriendly = false)
             spawnCoordinator.onEnemyDefeated(enemy)
             if (enemy.isNamedCommander) {
                 setAlert("${commanderDef.name.uppercase()} ELIMINATED!")
             } else if (enemy.isUniqueBoss) {
                 setAlert("${enemy.type.displayName.uppercase()} DESTROYED!")
             }
+        } else {
+            enemy.anim.triggerDamage(heavy = isCrit)
         }
     }
 
@@ -950,18 +1055,32 @@ class CombatEngine(
         val blocked = rawDamage - dmg
         if (blocked > 0f) trooper.squadRuntime.damageBlocked += blocked
 
-        if (trooper.shield > 0f) {
+        val hitShield = trooper.shield > 0f
+        if (hitShield) {
             val absorbed = min(trooper.shield, dmg)
             trooper.shield -= absorbed
             dmg -= absorbed
             trooper.squadRuntime.damageBlocked += absorbed
+            addImpactVfx(trooper.x, trooper.y, PixelVfxKind.SHIELD_IMPACT, isFriendly = true)
         }
         trooper.hp -= dmg
         trooper.flashTimer = 0.12f
         lanes[trooper.laneIndex].underAttackTimer = 0.8f
         if (trooper.hp <= 0f) {
             trooper.alive = false
+            trooper.anim.triggerDeath()
+            queueDyingUnit(toUnitVisual(trooper), trooper.anim)
             explosions.add(ExplosionRuntime(trooper.x, trooper.y, 0.04f, isEmp = false))
+            addImpactVfx(trooper.x, trooper.y, PixelVfxKind.SMOKE_DEBRIS, isFriendly = true)
+        } else if (trooper.anim.profile.hasLightsaber && (trooper.squadRuntime.order == TacticalOrder.HOLD || random.nextFloat() < 0.35f)) {
+            trooper.anim.triggerBlock()
+            addImpactVfx(trooper.x, trooper.y + 0.02f, PixelVfxKind.DEFLECT_CLASH, isFriendly = true)
+        } else if (hitShield || trooper.squadRuntime.spec.template.role == UnitRole.SHOCK_TROOPER) {
+            trooper.anim.triggerBlock()
+            if (!hitShield) addImpactVfx(trooper.x, trooper.y, PixelVfxKind.IMPACT_SPARK, isFriendly = false)
+        } else {
+            trooper.anim.triggerDamage(heavy = rawDamage > trooper.maxHp * 0.25f)
+            addImpactVfx(trooper.x, trooper.y, PixelVfxKind.IMPACT_SPARK, isFriendly = false)
         }
     }
 
@@ -1160,12 +1279,91 @@ class CombatEngine(
         slashes.removeAll { it.age >= it.duration }
         explosions.forEach { it.age += dt }
         explosions.removeAll { it.age >= it.duration }
+        impactVfx.forEach { it.age += dt }
+        impactVfx.removeAll { it.age >= it.duration }
+        dyingUnits.forEach {
+            it.age += dt
+            it.anim.advance(dt, CharacterAnimState.DEATH)
+        }
+        dyingUnits.removeAll { it.age >= it.duration }
         floatingTexts.forEach {
             it.age += dt
             it.y += dt * 0.06f
         }
         floatingTexts.removeAll { it.age >= it.duration }
     }
+
+    private fun addImpactVfx(x: Float, y: Float, kind: PixelVfxKind, isFriendly: Boolean) {
+        if (impactVfx.size > 36) impactVfx.removeAt(0)
+        impactVfx.add(ImpactVfxRuntime(x, y, kind, isFriendly))
+    }
+
+    private fun queueDyingUnit(visual: CombatUnitVisual, anim: com.example.combat.sprite.UnitAnimationController) {
+        if (dyingUnits.size > 16) dyingUnits.removeAt(0)
+        dyingUnits.add(DyingUnitRuntime(visual, anim))
+    }
+
+    private fun toUnitVisual(t: TrooperRuntime): CombatUnitVisual = CombatUnitVisual(
+        id = t.id,
+        squadUnitId = t.squadRuntime.spec.unitId,
+        isFriendly = true,
+        isLeader = t.squadRuntime.spec.template.category == UnitCategory.LEADER,
+        isEnemyCommander = false,
+        isTransferring = t.isTransferring,
+        laneIndex = t.laneIndex,
+        silhouette = t.squadRuntime.spec.template.silhouette,
+        enemyType = null,
+        role = t.squadRuntime.spec.template.role,
+        x = t.x,
+        y = t.y,
+        hpFraction = (t.hp / t.maxHp).coerceIn(0f, 1f),
+        shieldFraction = if (t.maxShield > 0f) (t.shield / t.maxShield).coerceIn(0f, 1f) else 0f,
+        facingAngle = t.facingAngle,
+        stridePhase = t.stridePhase,
+        flashTimer = t.flashTimer,
+        isFocusedTarget = false,
+        spriteKey = t.anim.profile.spriteKey,
+        direction = t.anim.direction,
+        animState = t.anim.state,
+        animFrame = t.anim.currentFrameIndex,
+        weaponKind = t.anim.profile.weaponKind,
+        hasLightsaber = t.anim.profile.hasLightsaber,
+        saberProgress = t.anim.saberProgress,
+        saberSwingProgress = t.anim.saberSwingProgress,
+        isBlocking = t.anim.isBlocking,
+        muzzleFlash = (t.anim.muzzleFlashTimer / 0.14f).coerceIn(0f, 1f),
+    )
+
+    private fun toUnitVisual(e: EnemyRuntime): CombatUnitVisual = CombatUnitVisual(
+        id = e.id,
+        squadUnitId = e.id,
+        isFriendly = false,
+        isLeader = false,
+        isEnemyCommander = e.isNamedCommander,
+        isTransferring = false,
+        laneIndex = e.laneIndex,
+        silhouette = com.example.domain.SilhouetteStyle.PHASE1_INFANTRY,
+        enemyType = e.type,
+        role = null,
+        x = e.x,
+        y = e.y,
+        hpFraction = (e.hp / e.maxHp).coerceIn(0f, 1f),
+        shieldFraction = if (e.maxShield > 0f) (e.shield / e.maxShield).coerceIn(0f, 1f) else 0f,
+        facingAngle = e.facingAngle,
+        stridePhase = e.stridePhase,
+        flashTimer = e.flashTimer,
+        isFocusedTarget = focusedTargetId == e.id,
+        spriteKey = e.anim.profile.spriteKey,
+        direction = e.anim.direction,
+        animState = e.anim.state,
+        animFrame = e.anim.currentFrameIndex,
+        weaponKind = e.anim.profile.weaponKind,
+        hasLightsaber = false,
+        saberProgress = 0f,
+        saberSwingProgress = 0f,
+        isBlocking = false,
+        muzzleFlash = (e.anim.muzzleFlashTimer / 0.14f).coerceIn(0f, 1f),
+    )
 
     private fun addFloatingText(text: String, x: Float, y: Float, isCrit: Boolean, isFriendlyHeal: Boolean) {
         if (floatingTexts.size > 18) floatingTexts.removeAt(0)
@@ -1307,52 +1505,20 @@ class CombatEngine(
                     roleSpecialty = r.roleSpecialty,
                 )
             },
-            units = troopers.filter { it.alive }.map { t ->
-                CombatUnitVisual(
-                    id = t.id,
-                    squadUnitId = t.squadRuntime.spec.unitId,
-                    isFriendly = true,
-                    isLeader = t.squadRuntime.spec.template.category == UnitCategory.LEADER,
-                    isEnemyCommander = false,
-                    isTransferring = t.isTransferring,
-                    laneIndex = t.laneIndex,
-                    silhouette = t.squadRuntime.spec.template.silhouette,
-                    enemyType = null,
-                    role = t.squadRuntime.spec.template.role,
-                    x = t.x,
-                    y = t.y,
-                    hpFraction = (t.hp / t.maxHp).coerceIn(0f, 1f),
-                    shieldFraction = if (t.maxShield > 0f) (t.shield / t.maxShield).coerceIn(0f, 1f) else 0f,
-                    facingAngle = t.facingAngle,
-                    stridePhase = t.stridePhase,
-                    flashTimer = t.flashTimer,
-                    isFocusedTarget = false,
-                )
-            } + enemies.filter { it.alive }.map { e ->
-                CombatUnitVisual(
-                    id = e.id,
-                    squadUnitId = e.id,
-                    isFriendly = false,
-                    isLeader = false,
-                    isEnemyCommander = e.isNamedCommander,
-                    isTransferring = false,
-                    laneIndex = e.laneIndex,
-                    silhouette = com.example.domain.SilhouetteStyle.PHASE1_INFANTRY,
-                    enemyType = e.type,
-                    role = null,
-                    x = e.x,
-                    y = e.y,
-                    hpFraction = (e.hp / e.maxHp).coerceIn(0f, 1f),
-                    shieldFraction = if (e.maxShield > 0f) (e.shield / e.maxShield).coerceIn(0f, 1f) else 0f,
-                    facingAngle = e.facingAngle,
-                    stridePhase = e.stridePhase,
-                    flashTimer = e.flashTimer,
-                    isFocusedTarget = focusedTargetId == e.id,
+            units = troopers.filter { it.alive }.map { toUnitVisual(it) } + enemies.filter { it.alive }.map { toUnitVisual(it) },
+            dyingUnits = dyingUnits.map {
+                it.visual.copy(
+                    hpFraction = 0f,
+                    animState = CharacterAnimState.DEATH,
+                    animFrame = it.anim.currentFrameIndex,
+                    saberProgress = 0f,
+                    muzzleFlash = 0f,
                 )
             },
-            projectiles = projectiles.map { CombatProjectileVisual(it.x, it.y, it.vx, it.vy, it.isFriendly, it.isMissile, it.isHeavy) },
+            projectiles = projectiles.map { CombatProjectileVisual(it.x, it.y, it.vx, it.vy, it.isFriendly, it.isMissile, it.isHeavy, it.vfxKind) },
             slashes = slashes.map { CombatSlashVisual(it.x, it.y, it.radius, (it.age / it.duration).coerceIn(0f, 1f), it.isJedi, it.isGunship) },
             explosions = explosions.map { CombatExplosionVisual(it.x, it.y, it.radius, (it.age / it.duration).coerceIn(0f, 1f), it.isEmp) },
+            impactVfx = impactVfx.map { ImpactVfxVisual(it.x, it.y, (it.age / it.duration).coerceIn(0f, 1f), it.kind, it.isFriendly) },
             floatingTexts = floatingTexts.map { FloatingTextVisual(it.text, it.x, it.y, (it.age / it.duration).coerceIn(0f, 1f), it.isCrit, it.isFriendlyHeal) },
             tacticalAlert = tacticalAlert,
             outcome = outcome,

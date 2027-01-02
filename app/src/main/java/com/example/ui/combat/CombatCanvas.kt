@@ -11,9 +11,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -21,6 +21,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.combat.CombatSnapshot
@@ -28,9 +30,10 @@ import com.example.combat.CombatUnitVisual
 import com.example.combat.DefensiveStructureKind
 import com.example.combat.LANE_COUNT
 import com.example.combat.StructureVisual
-import com.example.domain.EnemyUnitType
-import com.example.domain.SilhouetteStyle
+import com.example.combat.sprite.SpriteRegistry
 import com.example.domain.TheaterEnvironment
+import com.example.ui.combat.sprite.PixelSpriteAtlas
+import com.example.ui.combat.sprite.PixelVfxRenderer
 import com.example.ui.components.drawPosterStarfield
 import com.example.ui.components.rememberPosterGrainBrush
 import com.example.ui.theme.OswaldFamily
@@ -344,66 +347,53 @@ fun CombatCanvas(
             )
         }
 
-        // 5. Units (Republic Troopers / Leaders & Separatist Droids / Armor)
+        val shakeOffset = Offset(shakeX, shakeY)
+
+        // 5a. Defeated units playing visual DEATH collapse animation beneath active units
+        for (deadUnit in snapshot.dyingUnits) {
+            val pos = worldToScreen(deadUnit.x, deadUnit.y, w, h)
+            drawBattleUnit(
+                unit = deadUnit,
+                center = pos + shakeOffset,
+                laneWidth = laneW,
+                isSelectedSquad = false,
+                isDying = true,
+            )
+        }
+
+        // 5b. Living Units (HD-2D 8-direction cached pixel-art sprites, depth sorted top -> bottom)
         val sortedUnits = snapshot.units.sortedByDescending { it.y }
         for (unit in sortedUnits) {
             val pos = worldToScreen(unit.x, unit.y, w, h)
             val isSelectedSquad = unit.isFriendly && unit.squadUnitId == snapshot.selectedSquadId
             drawBattleUnit(
                 unit = unit,
-                center = Offset(pos.x + shakeX, pos.y + shakeY),
+                center = pos + shakeOffset,
+                laneWidth = laneW,
                 isSelectedSquad = isSelectedSquad,
-                path = reusablePath,
+                isDying = false,
             )
         }
 
-        // 6. Projectiles, Slashes, Explosions & Floating Text
+        // 6. Pixel-Art Projectiles, Slashes, Explosions, Impact/Shield/Deflect VFX & Floating Text
         for (proj in snapshot.projectiles) {
             val p = worldToScreen(proj.x, proj.y, w, h)
-            val color = when {
-                proj.isMissile -> PosterGoldHighlight
-                proj.isFriendly -> PosterIceFlare
-                else -> PosterVermilion
-            }
-            val tailX = p.x - proj.vx * 16f + shakeX
-            val tailY = p.y + proj.vy * 16f + shakeY
-            drawLine(
-                color = color,
-                start = Offset(tailX, tailY),
-                end = Offset(p.x + shakeX, p.y + shakeY),
-                strokeWidth = if (proj.isHeavy || proj.isMissile) 3.4f else 2.2f,
-                cap = StrokeCap.Round,
-            )
+            PixelVfxRenderer.drawProjectile(this, proj, p, shakeOffset)
         }
 
         for (slash in snapshot.slashes) {
             val p = worldToScreen(slash.x, slash.y, w, h)
-            val r = slash.radius * w * (0.4f + slash.progress * 0.9f)
-            val alpha = (1f - slash.progress).coerceIn(0f, 1f)
-            drawCircle(
-                color = (if (slash.isJedi) PosterSteelBlue else PosterGoldHighlight).copy(alpha = alpha),
-                radius = r,
-                center = Offset(p.x + shakeX, p.y + shakeY),
-                style = Stroke(width = if (slash.isGunship) 4.dp.toPx() else 2.5.dp.toPx()),
-            )
+            PixelVfxRenderer.drawSlash(this, slash, p + shakeOffset, w)
         }
 
         for (exp in snapshot.explosions) {
             val p = worldToScreen(exp.x, exp.y, w, h)
-            val r = exp.radius * w * (0.35f + exp.progress * 0.9f)
-            val alpha = (1f - exp.progress).coerceIn(0f, 1f)
-            val col = if (exp.isEmp) PosterSteelBlue else PosterBurntOrange
-            drawCircle(
-                color = col.copy(alpha = alpha * 0.45f),
-                radius = r,
-                center = Offset(p.x + shakeX, p.y + shakeY),
-            )
-            drawCircle(
-                color = (if (exp.isEmp) PosterIceFlare else PosterGoldHighlight).copy(alpha = alpha),
-                radius = r * 0.65f,
-                center = Offset(p.x + shakeX, p.y + shakeY),
-                style = Stroke(width = 2.dp.toPx()),
-            )
+            PixelVfxRenderer.drawExplosion(this, exp, p + shakeOffset, w)
+        }
+
+        for (fx in snapshot.impactVfx) {
+            val p = worldToScreen(fx.x, fx.y, w, h)
+            PixelVfxRenderer.drawImpactVfx(this, fx, p + shakeOffset)
         }
 
         // LAAT/i Gunship Strafe Flyover Silhouette
@@ -615,113 +605,121 @@ private fun DrawScope.drawBattleStructure(
 private fun DrawScope.drawBattleUnit(
     unit: CombatUnitVisual,
     center: Offset,
+    laneWidth: Float,
     isSelectedSquad: Boolean,
-    path: Path,
+    isDying: Boolean,
 ) {
-    val baseRadius = when {
-        unit.isEnemyCommander -> 12.dp.toPx()
-        unit.enemyType == EnemyUnitType.SPIDER_WALKER_BOSS -> 15.dp.toPx()
-        unit.enemyType == EnemyUnitType.AAT_TANK -> 13.dp.toPx()
-        unit.isLeader -> 10.5.dp.toPx()
-        unit.enemyType == EnemyUnitType.DROIDEKA -> 10.dp.toPx()
-        else -> 7.5.dp.toPx()
-    }
-    val bob = sin(unit.stridePhase) * 1.4.dp.toPx()
-    val cy = center.y + bob
-
-    if (isSelectedSquad) {
-        drawCircle(
-            color = PosterGoldHighlight.copy(alpha = 0.72f),
-            radius = baseRadius + 3.5.dp.toPx(),
-            center = Offset(center.x, cy),
-            style = Stroke(width = 1.4.dp.toPx()),
-        )
-    }
-
-    if (unit.isFocusedTarget) {
-        drawCircle(
-            color = PosterGoldHighlight,
-            radius = baseRadius + 5.dp.toPx(),
-            center = Offset(center.x, cy),
-            style = Stroke(width = 2.dp.toPx()),
-        )
-    }
-
-    if (unit.shieldFraction > 0.05f) {
-        drawCircle(
-            color = (if (unit.isFriendly) PosterSteelBlue else PosterBurntOrange).copy(alpha = 0.25f),
-            radius = baseRadius + 3.dp.toPx(),
-            center = Offset(center.x, cy),
-        )
-        drawCircle(
-            color = if (unit.isFriendly) PosterSteelBlue else PosterGoldHighlight,
-            radius = baseRadius + 3.dp.toPx(),
-            center = Offset(center.x, cy),
-            style = Stroke(width = 1.2.dp.toPx()),
-        )
-    }
-
-    val fill = when {
-        unit.flashTimer > 0f -> PosterAgedCream
-        unit.isTransferring -> PosterGoldHighlight
-        unit.isFriendly -> when (unit.silhouette) {
-            SilhouetteStyle.JEDI_GENERAL -> PosterSteelBlue
-            SilhouetteStyle.SHOCK_TROOPER -> PosterAgedCream
-            SilhouetteStyle.ARC_TROOPER, SilhouetteStyle.CLONE_COMMANDER -> PosterIceFlare
-            else -> PosterAgedCream
-        }
-        else -> when (unit.enemyType) {
-            EnemyUnitType.B1_DROID -> PosterSeparatistOchre
-            EnemyUnitType.B2_SUPER -> PosterMutedCream
-            EnemyUnitType.DROIDEKA -> PosterBurntOrange
-            EnemyUnitType.BX_COMMANDO -> PosterCharcoalInk
-            EnemyUnitType.AAT_TANK -> PosterSeparatistOchre
-            EnemyUnitType.SPIDER_WALKER_BOSS, EnemyUnitType.COMMANDER_TACTICAL -> PosterVermilion
-            else -> PosterVermilion
+    val resolvedKey = unit.spriteKey.ifEmpty {
+        if (unit.isFriendly) {
+            SpriteRegistry.profileForSilhouette(unit.silhouette).spriteKey
+        } else {
+            unit.enemyType?.let { SpriteRegistry.profileForEnemy(it).spriteKey } ?: SpriteRegistry.KEY_B1
         }
     }
+    val profile = SpriteRegistry.profileByKey(resolvedKey)
+    val baseUnitH = (laneWidth * 0.56f).coerceIn(30.dp.toPx(), 46.dp.toPx())
+    val drawH = baseUnitH * profile.displayScale
+    val drawW = drawH * (profile.widthPx.toFloat() / profile.heightPx.toFloat())
+    val shadowRx = drawW * 0.36f
+    val shadowRy = (drawH * 0.12f).coerceAtLeast(3.dp.toPx())
+    val footY = center.y + drawH * 0.36f
 
-    if (unit.isFriendly) {
-        // Bold upward-pointing heroic Republic chevron/silhouette
-        path.reset()
-        path.moveTo(center.x, cy - baseRadius)
-        path.lineTo(center.x + baseRadius * 0.85f, cy + baseRadius * 0.72f)
-        path.lineTo(center.x, cy + baseRadius * 0.35f)
-        path.lineTo(center.x - baseRadius * 0.85f, cy + baseRadius * 0.72f)
-        path.close()
-        drawPath(path, color = fill)
-        drawPath(
-            path,
-            color = if (unit.silhouette == SilhouetteStyle.SHOCK_TROOPER) PosterVermilion else PosterAtmosphericBlue,
-            style = Stroke(width = 1.5.dp.toPx()),
-        )
-        if (unit.silhouette == SilhouetteStyle.JEDI_GENERAL) {
-            drawLine(
-                color = PosterSteelBlue,
-                start = Offset(center.x + baseRadius * 0.4f, cy),
-                end = Offset(center.x + baseRadius * 1.1f, cy - baseRadius * 1.35f),
-                strokeWidth = 2.6.dp.toPx(),
-                cap = StrokeCap.Round,
+    // Grounded contact shadow anchoring every HD-2D sprite to the battlefield floor
+    drawOval(
+        color = PosterCharcoalInk.copy(alpha = if (isDying) 0.28f else 0.56f),
+        topLeft = Offset(center.x - shadowRx, footY - shadowRy * 0.5f),
+        size = Size(shadowRx * 2f, shadowRy * 2f),
+    )
+
+    if (!isDying) {
+        if (isSelectedSquad) {
+            drawOval(
+                color = PosterGoldHighlight.copy(alpha = 0.78f),
+                topLeft = Offset(center.x - shadowRx - 3.dp.toPx(), footY - shadowRy - 1.dp.toPx()),
+                size = Size((shadowRx + 3.dp.toPx()) * 2f, (shadowRy + 1.dp.toPx()) * 2f),
+                style = Stroke(width = 1.5.dp.toPx()),
             )
         }
-    } else {
-        // Bold downward-pointing angular Separatist silhouette
-        path.reset()
-        path.moveTo(center.x, cy + baseRadius)
-        path.lineTo(center.x + baseRadius * 0.90f, cy - baseRadius * 0.68f)
-        path.lineTo(center.x - baseRadius * 0.90f, cy - baseRadius * 0.68f)
-        path.close()
-        drawPath(path, color = fill)
-        drawPath(path, color = PosterVermilion, style = Stroke(width = 1.5.dp.toPx()))
+
+        if (unit.isFocusedTarget) {
+            drawCircle(
+                color = PosterGoldHighlight.copy(alpha = 0.92f),
+                radius = maxOf(drawW, drawH) * 0.52f,
+                center = center,
+                style = Stroke(width = 2.dp.toPx()),
+            )
+        }
+
+        if (unit.shieldFraction > 0.05f) {
+            val shieldR = maxOf(drawW, drawH) * 0.48f
+            drawCircle(
+                color = (if (unit.isFriendly) PosterSteelBlue else PosterBurntOrange).copy(alpha = 0.16f),
+                radius = shieldR,
+                center = center,
+            )
+            drawCircle(
+                color = if (unit.isFriendly) PosterSteelBlue.copy(alpha = 0.85f) else PosterGoldHighlight.copy(alpha = 0.85f),
+                radius = shieldR,
+                center = center,
+                style = Stroke(width = 1.1.dp.toPx()),
+            )
+        }
     }
 
-    drawMiniHealthBar(
-        centerX = center.x,
-        topY = cy + baseRadius + 2.dp.toPx(),
-        width = baseRadius * 2.1f,
-        hpFraction = unit.hpFraction,
-        fillColor = if (unit.isFriendly) PosterSageHighlight else PosterVermilion,
+    // Crisp nearest-neighbor cached HD-2D pixel-art sprite frame
+    val bitmap = PixelSpriteAtlas.getFrame(
+        spriteKey = resolvedKey,
+        direction = unit.direction,
+        animState = unit.animState,
+        frameIndex = unit.animFrame,
+        isFriendly = unit.isFriendly,
     )
+    val bobOffset = if (!isDying) sin(unit.stridePhase) * 0.8.dp.toPx() else 0f
+    val dstLeft = (center.x - drawW * 0.5f).roundToInt()
+    val dstTop = (center.y - drawH * 0.5f + bobOffset).roundToInt()
+    val dstW = drawW.roundToInt().coerceAtLeast(1)
+    val dstH = drawH.roundToInt().coerceAtLeast(1)
+
+    drawImage(
+        image = bitmap,
+        srcOffset = IntOffset.Zero,
+        srcSize = IntSize(bitmap.width, bitmap.height),
+        dstOffset = IntOffset(dstLeft, dstTop),
+        dstSize = IntSize(dstW, dstH),
+        filterQuality = FilterQuality.None,
+        alpha = if (isDying) 0.78f else 1f,
+    )
+
+    if (!isDying) {
+        val spriteCenter = Offset(center.x, center.y + bobOffset)
+        // Subtle hit flash rim highlight (non-destructive overlay)
+        if (unit.flashTimer > 0f) {
+            drawRect(
+                color = PosterAgedCream.copy(alpha = (unit.flashTimer / 0.12f).coerceIn(0f, 0.35f)),
+                topLeft = Offset(dstLeft + dstW * 0.2f, dstTop + dstH * 0.15f),
+                size = Size(dstW * 0.6f, dstH * 0.7f),
+            )
+        }
+
+        // Dedicated lightsaber blade, ignition/retraction, swing arc & block flare (saber units ONLY)
+        if (unit.hasLightsaber) {
+            PixelVfxRenderer.drawLightsaber(this, unit, spriteCenter, drawW, drawH)
+        }
+
+        // Directional muzzle flash burst on ranged attacks
+        if (unit.muzzleFlash > 0f) {
+            PixelVfxRenderer.drawMuzzleFlash(this, unit, spriteCenter, drawW, drawH)
+        }
+
+        // Tactical mini health bar neatly tucked below boots
+        drawMiniHealthBar(
+            centerX = center.x,
+            topY = footY + 3.dp.toPx(),
+            width = (drawW * 0.78f).coerceAtLeast(18.dp.toPx()),
+            hpFraction = unit.hpFraction,
+            fillColor = if (unit.isFriendly) PosterSageHighlight else PosterVermilion,
+        )
+    }
 }
 
 private fun DrawScope.drawMiniHealthBar(

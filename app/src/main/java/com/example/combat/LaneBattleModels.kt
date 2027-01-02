@@ -1,5 +1,9 @@
 package com.example.combat
 
+import com.example.combat.sprite.PixelVfxKind
+import com.example.combat.sprite.SpriteDirection
+import com.example.combat.sprite.SpriteRegistry
+import com.example.combat.sprite.UnitAnimationController
 import com.example.domain.EnemyUnitType
 import com.example.domain.UnitCategory
 import com.example.domain.UnitRole
@@ -50,6 +54,10 @@ internal class TrooperRuntime(
     var flashTimer: Float = 0f,
     var isTransferring: Boolean = false,
     var alive: Boolean = true,
+    val anim: UnitAnimationController = UnitAnimationController(
+        profile = SpriteRegistry.profileForUnit(squadRuntime.spec.template),
+        initialDirection = SpriteDirection.NORTH,
+    ),
 )
 
 internal class EnemyRuntime(
@@ -71,6 +79,10 @@ internal class EnemyRuntime(
     var stridePhase: Float = 0f,
     var flashTimer: Float = 0f,
     var alive: Boolean = true,
+    val anim: UnitAnimationController = UnitAnimationController(
+        profile = SpriteRegistry.profileForEnemy(type),
+        initialDirection = SpriteDirection.SOUTH,
+    ),
 )
 
 internal class StructureRuntime(
@@ -118,6 +130,12 @@ internal class ProjectileRuntime(
     val isMissile: Boolean,
     val isHeavy: Boolean,
     val isEmp: Boolean = false,
+    val vfxKind: PixelVfxKind = when {
+        isEmp -> PixelVfxKind.EMP_ARC
+        isMissile -> PixelVfxKind.ROCKET_MISSILE
+        isHeavy -> PixelVfxKind.HEAVY_BOLT
+        else -> PixelVfxKind.BLASTER_BOLT
+    },
     var life: Float = 1.6f,
 )
 
@@ -138,6 +156,32 @@ internal class ExplosionRuntime(
     val isEmp: Boolean,
     var age: Float = 0f,
     val duration: Float = 0.42f,
+)
+
+internal class ImpactVfxRuntime(
+    val x: Float,
+    val y: Float,
+    val kind: PixelVfxKind,
+    val isFriendly: Boolean,
+    var age: Float = 0f,
+    val duration: Float = when (kind) {
+        PixelVfxKind.DEFLECT_CLASH -> 0.24f
+        PixelVfxKind.SHIELD_IMPACT -> 0.28f
+        PixelVfxKind.MISS_PUFF -> 0.32f
+        PixelVfxKind.SMOKE_DEBRIS -> 0.50f
+        else -> 0.22f
+    },
+)
+
+/**
+ * Purely-visual record for a defeated unit so its DEATH animation plays smoothly
+ * without interfering with targeting, frontline calculations, or objective evaluation.
+ */
+internal class DyingUnitRuntime(
+    val visual: CombatUnitVisual,
+    val anim: UnitAnimationController,
+    var age: Float = 0f,
+    val duration: Float = 0.65f,
 )
 
 internal class FloatingTextRuntime(
